@@ -22,8 +22,14 @@ export function AppLayout() {
 
   useEffect(() => {
     setMenuOpen(false);
+    if (location.hash) {
+      const frame = window.requestAnimationFrame(() => {
+        document.querySelector(location.hash)?.scrollIntoView({ behavior: 'instant' });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [location.pathname]);
+  }, [location.pathname, location.hash]);
 
   useEffect(() => {
     const meta = location.pathname.startsWith('/proposal/')

@@ -5,6 +5,8 @@ import { useAppKit } from '@reown/appkit/react';
 import { useDisconnect } from 'wagmi';
 import { siteConfig } from '../config/site';
 import { useAuth, UserRole } from '../contexts/AuthContext';
+import { resolveEnsNames } from '../services/ensService';
+import { WalletIdentity } from './WalletIdentity';
 
 const TikTokIcon = () => (
   <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
@@ -19,11 +21,6 @@ const roleConfig: Record<UserRole, { icon: typeof User; label: string }> = {
   specialist: { icon: TrendUp, label: 'Specialist' },
   guardian: { icon: Shield, label: 'Nucleus Guardian' },
 };
-
-function shortAddr(addr?: string) {
-  if (!addr) return '';
-  return `${addr.slice(0, 4)}…${addr.slice(-4)}`;
-}
 
 function NavItem({
   label,
@@ -73,6 +70,7 @@ export function SideShelfMenu({ isOpen, onClose, currentPath }: SideShelfMenuPro
   const { disconnect } = useDisconnect();
   const [walletExpanded, setWalletExpanded] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
+  const [walletEns, setWalletEns] = useState<string | null>(null);
   const walletRef = useRef<HTMLDivElement>(null);
 
   const RoleIcon = roleConfig[role].icon;
@@ -95,6 +93,20 @@ export function SideShelfMenu({ isOpen, onClose, currentPath }: SideShelfMenuPro
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }
   }, [walletExpanded]);
+
+  useEffect(() => {
+    if (!address) {
+      setWalletEns(null);
+      return;
+    }
+    let cancelled = false;
+    resolveEnsNames([address]).then((names) => {
+      if (!cancelled) setWalletEns(names[address.toLowerCase()] ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
 
   const { socialLinks, navItems } = siteConfig;
 
@@ -160,8 +172,17 @@ export function SideShelfMenu({ isOpen, onClose, currentPath }: SideShelfMenuPro
           ) : (
             /* Connected — shows identity + expandable actions */
             <div>
-              <button
+              <div
                 onClick={() => setWalletExpanded((v) => !v)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setWalletExpanded((value) => !value);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-expanded={walletExpanded}
                 className="w-full flex items-center gap-3 py-3 px-4 border border-foreground rounded-[4px] hover:border-accent transition-colors"
               >
 
@@ -169,16 +190,20 @@ export function SideShelfMenu({ isOpen, onClose, currentPath }: SideShelfMenuPro
                   <div className="text-sm font-medium truncate">
                     {isLoading ? 'Checking…' : roleConfig[role].label}
                   </div>
-                  <div className="text-xs text-muted-foreground font-mono truncate">
-                    {shortAddr(address)}
-                  </div>
+                  {address && (
+                    <WalletIdentity
+                      address={address}
+                      ensName={walletEns}
+                      className="max-w-full text-xs text-muted-foreground"
+                    />
+                  )}
                 </div>
                 <CaretDown
                   className={`w-4 h-4 text-muted-foreground transition-transform shrink-0 ${
                     walletExpanded ? 'rotate-180' : ''
                   }`}
                 />
-              </button>
+              </div>
 
               {walletExpanded && (
                 <div className="mt-2 border border-foreground rounded-[4px] p-3 space-y-2 bg-background">

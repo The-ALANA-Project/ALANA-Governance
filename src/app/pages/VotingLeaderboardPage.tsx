@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, DownloadSimple, Medal } from '@phosphor-icons/react';
+import { Medal } from '@phosphor-icons/react';
 import { format } from 'date-fns';
-import { toast } from 'sonner';
 import { Footer } from '../components/Footer';
+import { WalletIdentity } from '../components/WalletIdentity';
 import { getLeaderboard } from '../services/governanceService';
+import { resolveEnsNames } from '../services/ensService';
 import { GovernanceLeaderboard } from '../types/governance';
-
-function shortAddress(address: string) {
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
-}
 
 function escapeCsv(value: string | number) {
   const text = String(value);
@@ -20,6 +17,7 @@ export function VotingLeaderboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [ensNames, setEnsNames] = useState<Record<string, string>>({});
 
   const load = () => {
     setLoading(true);
@@ -32,28 +30,34 @@ export function VotingLeaderboardPage() {
 
   useEffect(load, []);
 
+  useEffect(() => {
+    if (!data?.voters.length) return;
+    let cancelled = false;
+    resolveEnsNames(data.voters.map((voter) => voter.address)).then((names) => {
+      if (!cancelled) setEnsNames(names);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [data]);
+
   const voters = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     if (!normalizedQuery) return data?.voters ?? [];
-    return (data?.voters ?? []).filter((voter) => voter.address.toLowerCase().includes(normalizedQuery));
-  }, [data, query]);
-
-  async function copyAddress(address: string) {
-    try {
-      await navigator.clipboard.writeText(address);
-      toast.success('Wallet address copied.');
-    } catch {
-      toast.error('Could not copy the address.');
-    }
-  }
+    return (data?.voters ?? []).filter((voter) =>
+      voter.address.toLowerCase().includes(normalizedQuery) ||
+      ensNames[voter.address.toLowerCase()]?.toLowerCase().includes(normalizedQuery)
+    );
+  }, [data, ensNames, query]);
 
   function exportCsv() {
     if (!data?.voters.length) return;
     const rows = [
-      ['rank', 'address', 'proposals_voted', 'participation_rate', 'voting_power_cast', 'first_vote', 'last_vote'],
+      ['rank', 'address', 'ens_name', 'proposals_voted', 'participation_rate', 'voting_power_cast', 'first_vote', 'last_vote'],
       ...data.voters.map((voter, index) => [
         index + 1,
         voter.address,
+        ensNames[voter.address.toLowerCase()] ?? '',
         voter.proposalsVoted,
         voter.participationRate.toFixed(2),
         voter.votingPowerCast,
@@ -70,40 +74,49 @@ export function VotingLeaderboardPage() {
     URL.revokeObjectURL(url);
   }
 
+  const overallParticipation = data && data.voters.length > 0 && data.totalProposals > 0
+    ? (data.totalVotes / (data.voters.length * data.totalProposals)) * 100
+    : null;
+
   return (
     <>
       <div className="min-h-[calc(100vh-80px)] bg-background">
         <main className="px-8 md:px-16 max-w-6xl mx-auto py-12 md:py-16">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div className="mb-10">
             <div className="max-w-2xl">
               <p className="text-xs font-mono uppercase tracking-wide text-foreground/60 mb-3">Community participation</p>
               <h2>Voting Leaderboard</h2>
               <p className="mt-4 text-foreground/70">
                 Participation across the ALANA Snapshot proposal history and current governance, ranked by the number of proposals voted on.
               </p>
+              <button
+                onClick={exportCsv}
+                disabled={!data?.voters.length}
+                className="mt-6 inline-flex items-center justify-center h-10 px-8 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-semibold hover:bg-foreground hover:border-foreground hover:text-background disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Download as CSV
+              </button>
             </div>
-            <button
-              onClick={exportCsv}
-              disabled={!data?.voters.length}
-              className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-[4px] bg-foreground text-background hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <DownloadSimple aria-hidden="true" />
-              Export CSV
-            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 border border-foreground rounded-[4px] mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-foreground rounded-[4px] mb-8">
             <div className="p-5 sm:border-r border-foreground">
               <p className="text-xs font-mono text-foreground/60">Participating wallets</p>
               <p className="text-2xl font-mono mt-2">{data?.voters.length ?? '—'}</p>
             </div>
-            <div className="p-5 border-t sm:border-t-0 sm:border-r border-foreground">
+            <div className="p-5 border-t sm:border-t-0 lg:border-r border-foreground">
               <p className="text-xs font-mono text-foreground/60">Eligible proposals</p>
               <p className="text-2xl font-mono mt-2">{data?.totalProposals ?? '—'}</p>
             </div>
-            <div className="p-5 border-t sm:border-t-0 border-foreground">
+            <div className="p-5 border-t sm:border-r lg:border-t-0 border-foreground">
               <p className="text-xs font-mono text-foreground/60">Votes recorded</p>
               <p className="text-2xl font-mono mt-2">{data?.totalVotes ?? '—'}</p>
+            </div>
+            <div className="p-5 border-t lg:border-t-0 border-foreground">
+              <p className="text-xs font-mono text-foreground/60">Overall participation</p>
+              <p className="text-2xl font-mono mt-2">
+                {overallParticipation === null ? '—' : `${overallParticipation.toFixed(1)}%`}
+              </p>
             </div>
           </div>
 
@@ -160,6 +173,7 @@ export function VotingLeaderboardPage() {
                   <tbody>
                     {voters.map((voter) => {
                       const rank = data.voters.findIndex((entry) => entry.address === voter.address) + 1;
+                      const ensName = ensNames[voter.address.toLowerCase()];
                       return (
                         <tr key={voter.address} className="border-b border-foreground last:border-b-0 hover:bg-accent/20">
                           <td className="px-4 py-4 font-mono">
@@ -169,16 +183,11 @@ export function VotingLeaderboardPage() {
                             </span>
                           </td>
                           <td className="px-4 py-4">
-                            <span className="inline-flex items-center gap-2">
-                              <span className="font-mono" title={voter.address}>{shortAddress(voter.address)}</span>
-                              <button
-                                onClick={() => copyAddress(voter.address)}
-                                className="p-1 text-foreground/50 hover:text-foreground"
-                                aria-label={`Copy ${voter.address}`}
-                              >
-                                <Copy aria-hidden="true" />
-                              </button>
-                            </span>
+                            <WalletIdentity
+                              address={voter.address}
+                              ensName={ensName}
+                              className="max-w-52"
+                            />
                           </td>
                           <td className="px-4 py-4 text-right font-mono">{voter.proposalsVoted}</td>
                           <td className="px-4 py-4">
@@ -202,7 +211,8 @@ export function VotingLeaderboardPage() {
                 <p className="text-sm font-mono text-foreground/60 text-center py-8">No matching wallet address.</p>
               )}
               <p className="text-xs font-mono text-foreground/50 mt-4">
-                Participation is calculated across proposals whose voting period has started. Last updated{' '}
+                Overall participation is recorded votes divided by all possible votes among participating wallets
+                across proposals whose voting period has started. Last updated{' '}
                 {format(new Date(data.generatedAt), 'MMM d, yyyy, HH:mm')}.
               </p>
             </>

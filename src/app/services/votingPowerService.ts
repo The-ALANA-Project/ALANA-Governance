@@ -46,7 +46,12 @@ export function useVotingPower(
           },
         ]
       : [],
-    query: { enabled: Boolean(address) },
+    query: {
+      enabled: Boolean(address),
+      refetchInterval: 60_000,
+      refetchOnWindowFocus: true,
+      staleTime: 0,
+    },
   });
 
   if (!address || !data) {

@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useAppKit } from '@reown/appkit/react';
 import { formatDistanceToNow, format } from 'date-fns';
 import { Footer } from '../components/Footer';
+import { WalletIdentity } from '../components/WalletIdentity';
 import { siteConfig } from '../config/site';
 import { useAuth } from '../contexts/AuthContext';
 import { getProposals } from '../services/governanceService';
+import { resolveEnsNames } from '../services/ensService';
 import { Proposal, ProposalStatus, getProposalStatus } from '../types/governance';
 
 const HERO_IMAGE = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/bafybeichxhv7ub4pwesnqnokslfuufwob742gmncl3gfdwnnnb73vgsoyq';
@@ -17,6 +19,26 @@ const VOTE_TYPE_LABELS: Record<string, string> = {
   'approval': 'Approval',
   'weighted': 'Weighted',
 };
+
+function markdownToPlainText(markdown: string): string {
+  return markdown
+    .replace(/```([\s\S]*?)```/g, '$1')
+    .replace(/~~~([\s\S]*?)~~~/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*\[[ xX]\]\s+/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\|/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function StatusBadge({ status }: { status: ProposalStatus }) {
   const styles: Record<ProposalStatus, string> = {
@@ -31,7 +53,15 @@ function StatusBadge({ status }: { status: ProposalStatus }) {
   );
 }
 
-function ProposalCard({ proposal, onClick }: { proposal: Proposal; onClick: () => void }) {
+function ProposalCard({
+  proposal,
+  onClick,
+  authorEns,
+}: {
+  proposal: Proposal;
+  onClick: () => void;
+  authorEns?: string;
+}) {
   const status = getProposalStatus(proposal);
 
   let timeLabel = '';
@@ -43,17 +73,25 @@ function ProposalCard({ proposal, onClick }: { proposal: Proposal; onClick: () =
     timeLabel = `Ended ${formatDistanceToNow(new Date(proposal.end), { addSuffix: true })}`;
   }
 
-  const bodyPreview = proposal.body.length > 140
-    ? proposal.body.substring(0, 140).trimEnd() + '…'
-    : proposal.body;
+  const plainBody = markdownToPlainText(proposal.body);
+  const bodyPreview = plainBody.length > 140
+    ? plainBody.substring(0, 140).trimEnd() + '…'
+    : plainBody;
 
-  const authorShort = `${proposal.author.slice(0, 6)}…${proposal.author.slice(-4)}`;
   const dateLabel = format(new Date(proposal.createdAt), 'MMM d, yyyy');
 
   return (
-    <button
+    <div
       onClick={onClick}
-      className="alana-card w-full text-left p-6 block"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick();
+        }
+      }}
+      role="link"
+      tabIndex={0}
+      className="alana-card w-full cursor-pointer text-left p-6 block"
     >
       <div className="flex items-start justify-between gap-4 mb-3">
         <h3 className="text-base font-sans font-medium leading-snug flex-1" style={{ fontSize: '18px' }}>
@@ -67,14 +105,18 @@ function ProposalCard({ proposal, onClick }: { proposal: Proposal; onClick: () =
       )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-foreground/60">
-        <span>{authorShort}</span>
+        <WalletIdentity
+          address={proposal.author}
+          ensName={authorEns}
+          className="max-w-52"
+        />
         <span>·</span>
         <span>{dateLabel}</span>
         <span>·</span>
         <span>{VOTE_TYPE_LABELS[proposal.voteType] ?? proposal.voteType}</span>
         <span className="ml-auto">{timeLabel}</span>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -89,6 +131,7 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabFilter>('all');
+  const [authorEnsNames, setAuthorEnsNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     getProposals()
@@ -96,6 +139,17 @@ export function HomePage() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (proposals.length === 0) return;
+    let cancelled = false;
+    resolveEnsNames(proposals.map((proposal) => proposal.author)).then((names) => {
+      if (!cancelled) setAuthorEnsNames(names);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [proposals]);
 
   useEffect(() => {
     if (isConnected && pendingDashboard.current) {
@@ -156,14 +210,14 @@ export function HomePage() {
               {!isConnected ? (
                 <button
                   onClick={handleConnect}
-                  className="inline-flex items-center justify-center bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-sans font-semibold px-8 h-10 rounded-[4px] transition-colors hover:bg-white/10 hover:backdrop-blur-sm hover:border-black hover:text-foreground"
+                  className="inline-flex items-center justify-center bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-sans font-semibold px-8 h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] transition-colors hover:bg-white/10 hover:backdrop-blur-sm hover:border-black hover:text-foreground"
                 >
                   Connect Wallet
                 </button>
               ) : (
                 <button
                   onClick={() => navigate('/create-proposal')}
-                  className="inline-flex items-center justify-center bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-sans font-semibold px-8 h-10 rounded-[4px] transition-colors hover:bg-foreground hover:text-background hover:border-foreground"
+                  className="inline-flex items-center justify-center bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-sans font-semibold px-8 h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] transition-colors hover:bg-foreground hover:text-background hover:border-foreground"
                 >
                   New Proposal
                 </button>
@@ -171,7 +225,7 @@ export function HomePage() {
 
               <button
                 onClick={() => navigate(hero.secondaryCta.path)}
-                className="inline-flex items-center justify-center bg-background/20 backdrop-blur-md border border-foreground hover:bg-background text-foreground font-sans px-8 h-10 rounded-[4px] transition-colors"
+                className="inline-flex items-center justify-center bg-background/20 backdrop-blur-md border border-foreground hover:bg-background text-foreground font-sans px-8 h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] transition-colors"
               >
                 {hero.secondaryCta.label}
               </button>
@@ -181,7 +235,7 @@ export function HomePage() {
       </section>
 
       {/* ── Proposals ─────────────────────────────────────────────────────── */}
-      <section className="px-8 md:px-16 max-w-6xl mx-auto py-16" aria-label="Proposals">
+      <section id="proposals" className="scroll-mt-20 px-8 md:px-16 max-w-6xl mx-auto py-16" aria-label="Proposals">
 
         <div className="flex items-start justify-between gap-4 mb-10">
           <div>
@@ -193,7 +247,7 @@ export function HomePage() {
           {isAuthenticated && (
             <button
               onClick={() => navigate('/create-proposal')}
-              className="shrink-0 rounded-[4px] bg-foreground text-background px-6 py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors"
+              className="shrink-0 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background px-6 py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors"
             >
               New Proposal
             </button>
@@ -202,9 +256,16 @@ export function HomePage() {
 
         {/* Gate: not connected */}
         {!isConnected && (
-          <div className="border border-foreground rounded-[4px] p-8 text-center mb-8">
-            <p className="font-mono text-sm mb-1">Connect your wallet to vote</p>
-            <p className="text-xs text-foreground/60">Only Nucleus NFT holders can participate in governance.</p>
+          <div className="mb-8 flex flex-col items-start gap-2">
+            <button
+              onClick={handleConnect}
+              className="inline-flex items-center justify-center h-10 px-8 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-semibold hover:bg-foreground hover:border-foreground hover:text-background"
+            >
+              Connect your wallet to vote
+            </button>
+            <p className="text-xs font-mono text-foreground/60">
+              Only wallets with a valid Nucleus membership key can participate.
+            </p>
           </div>
         )}
 
@@ -275,6 +336,7 @@ export function HomePage() {
               <ProposalCard
                 key={p.id}
                 proposal={p}
+                authorEns={authorEnsNames[p.author.toLowerCase()]}
                 onClick={() => navigate(`/proposal/${encodeURIComponent(p.id)}`)}
               />
             ))}

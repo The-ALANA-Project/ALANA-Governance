@@ -15,8 +15,8 @@ export const siteConfig = {
   navItems: [
     { id: 'home', label: 'Home', path: '/' },
     { id: 'about', label: 'About', path: '/about' },
-    { id: 'voting-leaderboard', label: 'Voting Leaderboard', path: '/leaderboard' },
-    { id: 'create-proposal', label: 'New Proposal', path: '/create-proposal' },
+    { id: 'voting-leaderboard', label: 'Leaderboard', path: '/leaderboard' },
+    { id: 'create-proposal', label: 'Create Proposal', path: '/create-proposal' },
     { id: 'gov-settings', label: 'Settings', path: '/gov-settings' },
   ],
 

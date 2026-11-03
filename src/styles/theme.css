@@ -343,8 +343,7 @@ h2 + * > p:first-child {
     border-width: 1px;
     border-style: solid;
     border-color: var(--foreground);
-    border-radius: 0;
-    border-bottom-right-radius: 25px;
+    border-radius: 8px;
     background: var(--background);
     transition: all 0.3s ease;
     overflow: hidden;

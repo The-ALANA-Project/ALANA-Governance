@@ -47,12 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDevRoleOverride = (newRole: UserRole | null) => {
+    if (!import.meta.env.DEV) return;
     setDevRoleOverrideState(newRole);
     if (newRole) localStorage.setItem(DEV_OVERRIDE_KEY, newRole);
     else localStorage.removeItem(DEV_OVERRIDE_KEY);
   };
 
   const setDevModeEnabled = (enabled: boolean) => {
+    if (!import.meta.env.DEV) return;
     setDevModeEnabledState(enabled);
     localStorage.setItem(DEV_MODE_KEY, String(enabled));
     // Auto-enable guardian role when dev mode is enabled
@@ -61,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const { data, isLoading: isReading } = useReadContracts({
+  const { data, isLoading: isReading, isError: membershipCheckFailed } = useReadContracts({
     allowFailure: true,
     contracts: address
       ? [
@@ -88,7 +90,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           },
         ]
       : [],
-    query: { enabled: Boolean(address) },
+    query: {
+      enabled: Boolean(address),
+      refetchInterval: 60_000,
+      refetchOnWindowFocus: true,
+      staleTime: 0,
+    },
   });
 
   let onChainRole: UserRole = 'visitor';
@@ -99,9 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     else if (apprentice?.status === 'success' && apprentice.result === true) onChainRole = 'apprentice';
   }
 
-  const role: UserRole = devRoleOverride ?? onChainRole;
-  const isAuthenticated = role !== 'visitor';
-  const isLoading = isConnected && isReading && !devRoleOverride;
+  const usingDevOverride = import.meta.env.DEV && devRoleOverride !== null;
+  const role: UserRole = usingDevOverride ? devRoleOverride : onChainRole;
+  const isAuthenticated =
+    role !== 'visitor' &&
+    (usingDevOverride || (isConnected && !isReading && !membershipCheckFailed));
+  const isLoading = isConnected && isReading && !usingDevOverride;
 
   const hasRole = (requiredRole: UserRole | UserRole[]) => {
     if (Array.isArray(requiredRole)) return requiredRole.includes(role);

@@ -4,11 +4,15 @@ import { optimism } from 'viem/chains';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { Footer } from '../components/Footer';
+import { WalletIdentity } from '../components/WalletIdentity';
 import { ArrowSquareOut } from '@phosphor-icons/react';
 import { NFT_CONTRACTS } from '../config/web3';
 import { useAuth } from '../contexts/AuthContext';
+import { resolveEnsNames } from '../services/ensService';
 
 const opClient = createPublicClient({ chain: optimism, transport: http() });
+const readOpContract = (parameters: any): Promise<any> =>
+  (opClient.readContract as any)(parameters);
 
 const CONTRACTS = [
   {
@@ -35,6 +39,13 @@ const CONTRACTS = [
 ];
 
 const lockAbi = [
+  {
+    inputs: [{ name: '_user', type: 'address' }],
+    name: 'getHasValidKey',
+    outputs: [{ name: '', type: 'bool' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
   {
     inputs: [{ name: 'owner', type: 'address' }],
     name: 'balanceOf',
@@ -74,6 +85,7 @@ function MembershipChecker() {
   const [checking, setChecking] = useState(false);
   const [results, setResults] = useState<MembershipResult[] | null>(null);
   const [checkedAddress, setCheckedAddress] = useState('');
+  const [checkedEns, setCheckedEns] = useState<string | null>(null);
 
   async function check(rawAddr: string) {
     const addr = rawAddr.trim();
@@ -82,15 +94,24 @@ function MembershipChecker() {
 
     setChecking(true);
     setResults(null);
+    setCheckedEns(null);
     try {
       const out: MembershipResult[] = [];
       for (const c of CONTRACTS) {
-        const balance = await opClient.readContract({
-          address: c.address,
-          abi: lockAbi,
-          functionName: 'balanceOf',
-          args: [addr as `0x${string}`],
-        });
+        const [balance, hasValidKey] = await Promise.all([
+          readOpContract({
+            address: c.address,
+            abi: lockAbi,
+            functionName: 'balanceOf',
+            args: [addr as `0x${string}`],
+          }),
+          readOpContract({
+            address: c.address,
+            abi: lockAbi,
+            functionName: 'getHasValidKey',
+            args: [addr as `0x${string}`],
+          }),
+        ]);
 
         const hasNFT = (balance as bigint) > 0n;
         if (!hasNFT) {
@@ -98,16 +119,16 @@ function MembershipChecker() {
           continue;
         }
 
-        let isActive = true;
+        const isActive = hasValidKey as boolean;
         let expirationDate: Date | undefined;
         try {
-          const tokenId = await opClient.readContract({
+          const tokenId = await readOpContract({
             address: c.address,
             abi: lockAbi,
             functionName: 'tokenOfOwnerByIndex',
             args: [addr as `0x${string}`, 0n],
           });
-          const expiration = await opClient.readContract({
+          const expiration = await readOpContract({
             address: c.address,
             abi: lockAbi,
             functionName: 'keyExpirationTimestampFor',
@@ -115,15 +136,17 @@ function MembershipChecker() {
           });
           const expirationMs = Number(expiration as bigint) * 1000;
           expirationDate = new Date(expirationMs);
-          isActive = Date.now() < expirationMs;
         } catch {
-          // Can't read expiry — treat as active
+          // Validity still comes from Unlock's getHasValidKey result.
         }
 
         out.push({ ...c, hasNFT: true, isActive, expirationDate });
       }
       setResults(out);
       setCheckedAddress(addr);
+      resolveEnsNames([addr]).then((names) => {
+        setCheckedEns(names[addr.toLowerCase()] ?? null);
+      });
     } catch {
       toast.error('Could not reach OP Mainnet. Please try again.');
     } finally {
@@ -144,7 +167,7 @@ function MembershipChecker() {
   const noneFound = results && results.every((r) => !r.hasNFT);
 
   return (
-    <div className="bg-foreground text-background rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] p-6">
+    <div id="membership-checker" className="scroll-mt-24 bg-foreground text-background rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] p-6">
       <h4 className="mb-1 text-background" style={{ fontFamily: 'var(--font-mono)', fontSize: '18px' }}>
         Check Membership Status
       </h4>
@@ -183,8 +206,14 @@ function MembershipChecker() {
       {/* Results */}
       {results && (
         <div className="mt-4 space-y-3">
-          <p className="text-xs font-mono text-background/40 mb-4">
-            Results for {checkedAddress.slice(0, 6)}…{checkedAddress.slice(-4)}
+          <p className="flex min-w-0 items-center gap-1 text-xs font-mono text-background/40 mb-4">
+            <span className="shrink-0">Results for</span>
+            <WalletIdentity
+              address={checkedAddress}
+              ensName={checkedEns}
+              className="min-w-0"
+              copyClassName="hover:bg-background hover:text-foreground"
+            />
           </p>
 
           {results.map((r) => {
@@ -261,11 +290,20 @@ export function AboutPage() {
           {/* ── All sections ── */}
           <div className="space-y-16">
 
-            <div>
-              <h2 className="mb-4">About ALANA Governance</h2>
-              <p className="text-muted-foreground text-[16px] md:text-[18px]">
+            <div className="max-w-2xl">
+              <p className="text-xs font-mono uppercase tracking-wide text-foreground/60 mb-3">
+                Platform overview
+              </p>
+              <h2>About ALANA Governance</h2>
+              <p className="mt-4 text-muted-foreground text-[16px] md:text-[18px]">
                 A sovereign, NFT-gated governance platform built for The ALANA Project community. Nucleus members vote on proposals using gasless off-chain signatures — no subscription, no third-party dependency, fully owned by the community.
               </p>
+              <a
+                href="#membership-checker"
+                className="mt-6 inline-flex items-center justify-center h-10 px-8 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-[#27EF8C] border border-[#27EF8C] text-[#262424] font-semibold hover:bg-foreground hover:border-foreground hover:text-background"
+              >
+                Check Membership
+              </a>
             </div>
 
             <div>

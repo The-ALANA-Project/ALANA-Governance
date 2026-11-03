@@ -8,8 +8,10 @@ import remarkGfm from 'remark-gfm';
 import { useAuth } from '../contexts/AuthContext';
 import { getProposalResult, castVote, getSettings } from '../services/governanceService';
 import { useVotingPower } from '../services/votingPowerService';
+import { resolveEnsNames } from '../services/ensService';
 import { ProposalResult, GovernanceSettings, getProposalStatus } from '../types/governance';
 import { Footer } from '../components/Footer';
+import { WalletIdentity } from '../components/WalletIdentity';
 
 const IPFS_GATEWAY = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/';
 
@@ -62,6 +64,8 @@ export function ProposalDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [bodyContent, setBodyContent] = useState<string>('');
+  const [authorEns, setAuthorEns] = useState<string | null>(null);
+  const [voterEnsNames, setVoterEnsNames] = useState<Record<string, string>>({});
 
   // Vote state
   const [selectedChoice, setSelectedChoice] = useState<number | number[] | Record<number, number> | null>(null);
@@ -110,6 +114,34 @@ export function ProposalDetailPage() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [id, address]);
+
+  useEffect(() => {
+    const author = result?.proposal.author;
+    if (!author) return;
+    let cancelled = false;
+    setAuthorEns(null);
+    resolveEnsNames([author]).then((names) => {
+      if (!cancelled) setAuthorEns(names[author.toLowerCase()] ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [result?.proposal.author]);
+
+  useEffect(() => {
+    const voters = result?.votes.slice(0, 20).map((vote) => vote.voter) ?? [];
+    if (voters.length === 0) {
+      setVoterEnsNames({});
+      return;
+    }
+    let cancelled = false;
+    resolveEnsNames(voters).then((names) => {
+      if (!cancelled) setVoterEnsNames(names);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [result?.votes]);
 
   async function handleVote() {
     if (!result || !address || selectedChoice === null) return;
@@ -192,8 +224,11 @@ export function ProposalDetailPage() {
     return (
       <div className="min-h-screen bg-background px-8 md:px-16 max-w-6xl mx-auto py-12">
         <p className="text-destructive text-sm">{error ?? 'Proposal not found.'}</p>
-        <button onClick={() => navigate('/')} className="mt-4 text-sm font-mono underline">
-          Back to proposals
+        <button
+          onClick={() => navigate('/#proposals')}
+          className="mt-4 inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background text-sm font-medium hover:bg-accent hover:text-foreground"
+        >
+          All Proposals
         </button>
       </div>
     );
@@ -207,18 +242,16 @@ export function ProposalDetailPage() {
   const canVote = isAuthenticated && status === 'active' && !hasVoted && (breakdown?.total ?? 0) > 0;
   const noVotingPower = isAuthenticated && status === 'active' && !hasVoted && breakdown?.total === 0 && !vpLoading;
 
-  const authorShort = `${proposal.author.slice(0, 6)}…${proposal.author.slice(-4)}`;
-
   return (
     <div className="min-h-screen bg-background">
       <main className="px-8 md:px-16 max-w-6xl mx-auto py-12">
 
         {/* Back */}
         <button
-          onClick={() => navigate('/')}
-          className="text-xs font-mono text-foreground/50 hover:text-foreground transition-colors mb-8 block"
+          onClick={() => navigate('/#proposals')}
+          className="mb-8 inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background text-sm font-medium hover:bg-accent hover:text-foreground"
         >
-          ← All proposals
+          All Proposals
         </button>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -246,7 +279,14 @@ export function ProposalDetailPage() {
                 {proposal.title}
               </h2>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono text-foreground/50">
-                <span>By {authorShort}</span>
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <span>By</span>
+                  <WalletIdentity
+                    address={proposal.author}
+                    ensName={authorEns}
+                    className="max-w-52"
+                  />
+                </span>
                 <span>·</span>
                 <span>Created {format(new Date(proposal.createdAt), 'MMM d, yyyy')}</span>
                 <span>·</span>
@@ -344,14 +384,22 @@ export function ProposalDetailPage() {
                       ? proposal.choices[v.choice as number] ?? String(v.choice)
                       : JSON.stringify(v.choice);
                     const isMe = address && v.voter.toLowerCase() === address.toLowerCase();
+                    const voterEns = voterEnsNames[v.voter.toLowerCase()];
                     return (
                       <div
                         key={i}
-                        className={`flex justify-between items-center text-xs font-mono py-2 border-b border-foreground ${isMe ? 'text-foreground' : 'text-foreground/60'}`}
+                        className={`grid grid-cols-[minmax(0,1fr)_minmax(5rem,0.65fr)_auto] items-center gap-4 text-xs font-mono py-2 border-b border-foreground ${isMe ? 'text-foreground' : 'text-foreground/60'}`}
                       >
-                        <span>{v.voter.slice(0, 6)}…{v.voter.slice(-4)}{isMe ? ' (you)' : ''}</span>
-                        <span>{choiceLabel}</span>
-                        <span>{v.votingPower} VP</span>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <WalletIdentity
+                            address={v.voter}
+                            ensName={voterEns}
+                            className="min-w-0 flex-1"
+                          />
+                          {isMe && <span className="shrink-0">(you)</span>}
+                        </span>
+                        <span className="truncate text-center">{choiceLabel}</span>
+                        <span className="whitespace-nowrap text-right">{v.votingPower} VP</span>
                       </div>
                     );
                   })}

@@ -99,8 +99,63 @@ export async function importFromSnapshot(
 
 export async function getLeaderboard(): Promise<GovernanceLeaderboard> {
   const res = await fetch(`${BASE}/leaderboard`, { headers: headers() });
+  if (res.status === 404) return getLeaderboardFromProposals();
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || 'Failed to fetch voting leaderboard');
   if (!data || !Array.isArray(data.voters)) throw new Error('Governance API returned an invalid leaderboard');
   return data;
+}
+
+async function getLeaderboardFromProposals(): Promise<GovernanceLeaderboard> {
+  const now = Date.now();
+  const proposals = (await getProposals()).filter((proposal) => proposal.start <= now);
+  const results = await Promise.all(proposals.map((proposal) => getProposalResult(proposal.id)));
+  const voterMap = new Map<string, {
+    proposalIds: Set<string>;
+    votingPowerCast: number;
+    firstVote: number;
+    lastVote: number;
+  }>();
+  let totalVotes = 0;
+
+  for (const result of results) {
+    for (const vote of result.votes) {
+      if (!vote.voter || !Number.isFinite(vote.timestamp)) continue;
+      totalVotes++;
+      const address = vote.voter.toLowerCase();
+      const voter = voterMap.get(address) ?? {
+        proposalIds: new Set<string>(),
+        votingPowerCast: 0,
+        firstVote: vote.timestamp,
+        lastVote: vote.timestamp,
+      };
+      voter.proposalIds.add(result.proposal.id);
+      voter.votingPowerCast += Number(vote.votingPower) || 0;
+      voter.firstVote = Math.min(voter.firstVote, vote.timestamp);
+      voter.lastVote = Math.max(voter.lastVote, vote.timestamp);
+      voterMap.set(address, voter);
+    }
+  }
+
+  const voters = Array.from(voterMap.entries())
+    .map(([address, voter]) => ({
+      address,
+      proposalsVoted: voter.proposalIds.size,
+      participationRate: proposals.length > 0 ? (voter.proposalIds.size / proposals.length) * 100 : 0,
+      votingPowerCast: voter.votingPowerCast,
+      firstVote: voter.firstVote,
+      lastVote: voter.lastVote,
+    }))
+    .sort((a, b) =>
+      b.proposalsVoted - a.proposalsVoted ||
+      b.votingPowerCast - a.votingPowerCast ||
+      b.lastVote - a.lastVote
+    );
+
+  return {
+    voters,
+    totalProposals: proposals.length,
+    totalVotes,
+    generatedAt: now,
+  };
 }

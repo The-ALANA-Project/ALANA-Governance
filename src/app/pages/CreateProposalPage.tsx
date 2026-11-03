@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import MDEditor from '@uiw/react-md-editor';
 import { useAuth } from '../contexts/AuthContext';
 import { useSignTypedData } from 'wagmi';
+import { useAppKit } from '@reown/appkit/react';
 import { createProposal, getSettings, pinContent } from '../services/governanceService';
 import { authorizeGovernanceAction } from '../services/governanceAuthorization';
 import { GovernanceSettings, VoteType } from '../types/governance';
@@ -51,7 +52,8 @@ function toDatetimeLocal(ms: number): string {
 
 export function CreateProposalPage() {
   const navigate = useNavigate();
-  const { isAuthenticated, address } = useAuth();
+  const { isAuthenticated, isConnected, isLoading: membershipLoading, address } = useAuth();
+  const { open } = useAppKit();
   const { signTypedDataAsync } = useSignTypedData();
 
   const [settings, setSettings] = useState<GovernanceSettings | null>(null);
@@ -165,10 +167,50 @@ export function CreateProposalPage() {
   }
 
   if (!isAuthenticated) {
+    const isChecking = isConnected && membershipLoading;
+    const eyebrow = isChecking
+      ? 'Verifying membership'
+      : isConnected
+        ? 'Membership required'
+        : 'Proposal authoring';
+    const heading = isChecking
+      ? 'Checking Membership'
+      : isConnected
+        ? 'Active Nucleus Key Required'
+        : 'Create a Proposal';
+    const description = isChecking
+      ? 'We are checking all three Nucleus membership contracts on Optimism for a valid, non-expired key.'
+      : isConnected
+        ? 'This wallet does not hold a valid Nucleus Guardian, Specialist, or Apprentice membership key. Connect another wallet to continue.'
+        : 'Connect your wallet. We will confirm that your Nucleus membership is active on Optimism before granting access.';
+
     return (
-      <div className="min-h-screen bg-background px-8 md:px-16 max-w-6xl mx-auto py-12">
-        <p className="text-sm font-mono text-foreground/50">Connect your wallet to create a proposal.</p>
-      </div>
+      <>
+        <main className="min-h-[calc(100vh-160px)] bg-background flex items-center justify-center px-8 md:px-16 py-12">
+          <section className="w-full max-w-lg border border-foreground rounded-[4px] p-8 md:p-10 text-center shadow-xl">
+            <p className="text-xs font-mono uppercase tracking-wide text-foreground/60 mb-4">
+              {eyebrow}
+            </p>
+            <h2 className="max-w-sm mx-auto">{heading}</h2>
+            <p className="mt-4 text-foreground/70 leading-relaxed">
+              {description}
+            </p>
+            <button
+              onClick={() => open()}
+              disabled={isChecking}
+              className="mt-7 w-full inline-flex items-center justify-center h-12 px-8 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-accent border border-accent text-accent-foreground font-semibold hover:bg-foreground hover:border-foreground hover:text-background disabled:opacity-50 disabled:cursor-wait"
+            >
+              {isChecking ? 'Checking…' : isConnected ? 'Choose Another Wallet' : 'Connect Wallet'}
+            </button>
+            <p className="mt-6 text-[11px] font-mono uppercase tracking-[0.14em] text-foreground/60">
+              {isConnected
+                ? 'Membership is verified live on Optimism.'
+                : 'Connecting is free and does not create a transaction.'}
+            </p>
+          </section>
+        </main>
+        <Footer />
+      </>
     );
   }
 
