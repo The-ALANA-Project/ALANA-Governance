@@ -1,0 +1,15 @@
+{
+  "title": "ALANA Governance",
+  "description": "Shape the future of The ALANA Project through community-owned, gasless governance.",
+  "language": "en",
+  "robots": {
+    "index": true
+  },
+  "openGraph": {
+    "image": "https://pink-quick-lizard-297.mypinata.cloud/ipfs/bafybeichxhv7ub4pwesnqnokslfuufwob742gmncl3gfdwnnnb73vgsoyq"
+  },
+  "accessibility": {
+    "addBypassLinks": true,
+    "ignoreReducedMotion": false
+  }
+}

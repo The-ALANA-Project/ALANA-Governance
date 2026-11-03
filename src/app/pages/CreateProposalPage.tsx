@@ -1,0 +1,348 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router';
+import { addHours, addDays } from 'date-fns';
+import { toast } from 'sonner';
+import MDEditor from '@uiw/react-md-editor';
+import { useAuth } from '../contexts/AuthContext';
+import { useSignTypedData } from 'wagmi';
+import { createProposal, getSettings, pinContent } from '../services/governanceService';
+import { authorizeGovernanceAction } from '../services/governanceAuthorization';
+import { GovernanceSettings, VoteType } from '../types/governance';
+import { Footer } from '../components/Footer';
+
+const VOTE_TYPES: { value: VoteType; label: string; description: string }[] = [
+  { value: 'single-choice', label: 'Single Choice', description: 'Voters pick exactly one option.' },
+  { value: 'approval', label: 'Approval', description: 'Voters can approve multiple options.' },
+  { value: 'weighted', label: 'Weighted', description: 'Voters distribute their voting power across options.' },
+];
+
+const DEFAULT_CHOICES = ['For', 'Against', 'Abstain'];
+
+const PROPOSAL_TEMPLATE = `## Background
+
+Tell the DAO why you had the idea to put this proposal in motion in a condensed manner.
+
+## Benefits
+
+Explain how and why the DAO would benefit from your proposal.
+
+## Risks
+
+Be transparent about potential risks concerning your proposal.
+
+## Timeline and Implementation
+
+Share your intended timeline and implementation in more detail.
+
+## Resources
+
+Share the resources needed for your proposal.
+
+---
+
+*This just serves as a guide, feel free to give it your own twist but remember other people in The ALANA Project need to be able to understand what your intentions are.*
+`;
+
+function toDatetimeLocal(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function CreateProposalPage() {
+  const navigate = useNavigate();
+  const { isAuthenticated, address } = useAuth();
+  const { signTypedDataAsync } = useSignTypedData();
+
+  const [settings, setSettings] = useState<GovernanceSettings | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(true);
+
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState(PROPOSAL_TEMPLATE);
+  const [choices, setChoices] = useState<string[]>(DEFAULT_CHOICES);
+  const [voteType, setVoteType] = useState<VoteType>('single-choice');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [useDefaultTiming, setUseDefaultTiming] = useState(true);
+  const [pinToIPFS, setPinToIPFS] = useState(true);
+
+  useEffect(() => {
+    getSettings()
+      .then((s) => {
+        setSettings(s);
+        setVoteType(s.defaultVoteType);
+        const start = addHours(new Date(), s.votingDelayHours).getTime();
+        const end = addDays(new Date(start), s.votingPeriodDays).getTime();
+        setStartTime(toDatetimeLocal(start));
+        setEndTime(toDatetimeLocal(end));
+      })
+      .catch(() => {
+        const start = addHours(new Date(), 24).getTime();
+        const end = addDays(new Date(start), 6).getTime();
+        setStartTime(toDatetimeLocal(start));
+        setEndTime(toDatetimeLocal(end));
+      })
+      .finally(() => setFetching(false));
+  }, []);
+
+  function addChoice() {
+    setChoices((prev) => [...prev, '']);
+  }
+
+  function removeChoice(i: number) {
+    if (choices.length <= 2) return;
+    setChoices((prev) => prev.filter((_, idx) => idx !== i));
+  }
+
+  function updateChoice(i: number, val: string) {
+    setChoices((prev) => prev.map((c, idx) => (idx === i ? val : c)));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!address) return;
+
+    const trimmedTitle = title.trim();
+    const trimmedBody = body.trim();
+    const validChoices = choices.map((c) => c.trim()).filter(Boolean);
+
+    if (!trimmedTitle) { toast.error('Title is required.'); return; }
+    if (validChoices.length < 2) { toast.error('At least 2 choices are required.'); return; }
+
+    const startMs = useDefaultTiming ? undefined : new Date(startTime).getTime();
+    const endMs = useDefaultTiming ? undefined : new Date(endTime).getTime();
+
+    if (!useDefaultTiming && startMs && endMs && endMs <= startMs) {
+      toast.error('End time must be after start time.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      let ipfsHash: string | undefined;
+      if (pinToIPFS && trimmedBody) {
+        try {
+          const content = { title: trimmedTitle, body: trimmedBody };
+          const pinAuthorization = await authorizeGovernanceAction(
+            signTypedDataAsync,
+            'pin-content',
+            address,
+            content,
+          );
+          ipfsHash = await pinContent(content, pinAuthorization);
+        } catch {
+          toast.error('IPFS pinning failed — continuing without IPFS.');
+        }
+      }
+
+      const proposalPayload = {
+        title: trimmedTitle,
+        body: trimmedBody,
+        ipfsHash,
+        author: address,
+        choices: validChoices,
+        voteType,
+        start: startMs,
+        end: endMs,
+        quorum: settings?.quorum ?? 500,
+      } as any;
+      const authorization = await authorizeGovernanceAction(
+        signTypedDataAsync,
+        'create-proposal',
+        address,
+        proposalPayload,
+      );
+      const proposal = await createProposal(proposalPayload, authorization);
+
+      toast.success('Proposal created.');
+      navigate(`/proposal/${encodeURIComponent(proposal.id)}`);
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to create proposal.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-background px-8 md:px-16 max-w-6xl mx-auto py-12">
+        <p className="text-sm font-mono text-foreground/50">Connect your wallet to create a proposal.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <main className="px-8 md:px-16 max-w-6xl mx-auto py-12">
+
+        <button
+          onClick={() => navigate('/')}
+          className="text-xs font-mono text-foreground/50 hover:text-foreground transition-colors mb-8 block"
+        >
+          ← Back
+        </button>
+
+        <h2 className="mb-8">New Proposal</h2>
+
+        <form onSubmit={handleSubmit} className="space-y-8 max-w-2xl">
+
+          {/* Title */}
+          <div className="space-y-2">
+            <label className="block text-sm font-mono">Title</label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Proposal title"
+              className="w-full bg-muted border border-foreground rounded-[4px] px-4 py-3 text-sm focus:outline-none focus:border-foreground transition-colors"
+              maxLength={140}
+            />
+            <p className="text-xs font-mono text-foreground/40 text-right">{title.length}/140</p>
+          </div>
+
+          {/* Body — full markdown editor */}
+          <div className="space-y-2">
+            <label className="block text-sm font-mono">Description</label>
+            <div data-color-mode="light" className="rounded-[4px] overflow-hidden border border-foreground focus-within:border-foreground transition-colors">
+              <MDEditor
+                value={body}
+                onChange={(val) => setBody(val ?? '')}
+                height={480}
+                preview="live"
+                hideToolbar={false}
+                visibleDragbar={false}
+                style={{ borderRadius: 0, boxShadow: 'none' }}
+              />
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-foreground/60">
+              <span
+                className={`w-4 h-4 rounded-[4px] border border-foreground/40 flex-shrink-0 flex items-center justify-center ${pinToIPFS ? 'bg-foreground' : ''}`}
+                onClick={() => setPinToIPFS((v) => !v)}
+              >
+                {pinToIPFS && <span className="text-background text-xs leading-none">✓</span>}
+              </span>
+              <input type="checkbox" className="sr-only" checked={pinToIPFS} onChange={(e) => setPinToIPFS(e.target.checked)} />
+              Pin description to IPFS for permanent storage
+            </label>
+          </div>
+
+          {/* Vote type */}
+          <div className="space-y-2">
+            <label className="block text-sm font-mono">Vote Type</label>
+            <div className="space-y-2">
+              {VOTE_TYPES.map((vt) => (
+                <label key={vt.value} className="flex items-start gap-3 cursor-pointer group">
+                  <span className={`mt-0.5 w-4 h-4 rounded-full border border-foreground flex-shrink-0 flex items-center justify-center transition-colors ${
+                    voteType === vt.value ? 'bg-foreground' : 'bg-transparent'
+                  }`}>
+                    {voteType === vt.value && <span className="w-1.5 h-1.5 rounded-full bg-background" />}
+                  </span>
+                  <input type="radio" className="sr-only" checked={voteType === vt.value} onChange={() => setVoteType(vt.value)} />
+                  <div>
+                    <p className="text-sm font-medium">{vt.label}</p>
+                    <p className="text-xs text-foreground/50">{vt.description}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Choices */}
+          <div className="space-y-2">
+            <label className="block text-sm font-mono">Choices</label>
+            <div className="space-y-2">
+              {choices.map((choice, i) => (
+                <div key={i} className="flex gap-2 items-center">
+                  <span className="text-xs font-mono text-foreground/40 w-5 text-right shrink-0">{i + 1}</span>
+                  <input
+                    type="text"
+                    value={choice}
+                    onChange={(e) => updateChoice(i, e.target.value)}
+                    placeholder={`Choice ${i + 1}`}
+                    className="flex-1 bg-muted border border-foreground rounded-[4px] px-3 py-2 text-sm focus:outline-none focus:border-foreground transition-colors"
+                  />
+                  {choices.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => removeChoice(i)}
+                      className="text-xs font-mono text-foreground/40 hover:text-destructive transition-colors w-6 shrink-0"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {choices.length < 8 && (
+              <button
+                type="button"
+                onClick={addChoice}
+                className="text-xs font-mono text-foreground/60 hover:text-foreground transition-colors"
+              >
+                + Add choice
+              </button>
+            )}
+          </div>
+
+          {/* Timing */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="block text-sm font-mono">Voting Period</label>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-foreground/60">
+                <span className={`w-4 h-4 rounded-[4px] border border-foreground/40 flex-shrink-0 flex items-center justify-center ${useDefaultTiming ? 'bg-foreground' : ''}`}>
+                  {useDefaultTiming && <span className="text-background text-xs leading-none">✓</span>}
+                </span>
+                <input type="checkbox" className="sr-only" checked={useDefaultTiming} onChange={(e) => setUseDefaultTiming(e.target.checked)} />
+                Use defaults
+                {settings && ` (${settings.votingDelayHours}h delay · ${settings.votingPeriodDays}d voting)`}
+              </label>
+            </div>
+            {!useDefaultTiming && (
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs font-mono text-foreground/60 mb-1">Start</p>
+                  <input
+                    type="datetime-local"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full bg-muted border border-foreground rounded-[4px] px-3 py-2 text-sm focus:outline-none focus:border-foreground"
+                  />
+                </div>
+                <div>
+                  <p className="text-xs font-mono text-foreground/60 mb-1">End</p>
+                  <input
+                    type="datetime-local"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full bg-muted border border-foreground rounded-[4px] px-3 py-2 text-sm focus:outline-none focus:border-foreground"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Submit */}
+          <div className="flex gap-4 pt-2">
+            <button
+              type="submit"
+              disabled={loading || fetching}
+              className="rounded-[4px] bg-foreground text-background px-8 py-3 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {loading ? 'Creating…' : 'Create Proposal'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="rounded-[4px] border border-foreground px-8 py-3 text-sm font-medium hover:bg-foreground hover:text-background transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </main>
+
+      <Footer />
+    </div>
+  );
+}

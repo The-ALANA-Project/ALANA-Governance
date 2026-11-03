@@ -1,0 +1,106 @@
+import { projectId, publicAnonKey } from '../../../utils/supabase/info';
+import {
+  Proposal,
+  Vote,
+  GovernanceSettings,
+  ProposalResult,
+  GovernanceAuthorization,
+  GovernanceLeaderboard,
+} from '../types/governance';
+
+const BASE = `https://${projectId}.supabase.co/functions/v1/alana-governance`;
+
+const headers = () => ({
+  Authorization: `Bearer ${publicAnonKey}`,
+  'Content-Type': 'application/json',
+});
+
+export async function getProposals(): Promise<Proposal[]> {
+  const res = await fetch(`${BASE}/proposals`, { headers: headers() });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || 'Failed to fetch proposals');
+  if (!Array.isArray(data)) throw new Error('Governance API returned an invalid proposal list');
+  return data;
+}
+
+export async function getProposalResult(id: string): Promise<ProposalResult> {
+  const res = await fetch(`${BASE}/proposals/${encodeURIComponent(id)}`, { headers: headers() });
+  if (!res.ok) throw new Error('Failed to fetch proposal');
+  return res.json();
+}
+
+export async function createProposal(
+  proposal: Omit<Proposal, 'id' | 'createdAt'>,
+  authorization: GovernanceAuthorization,
+): Promise<Proposal> {
+  const res = await fetch(`${BASE}/proposals`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ payload: proposal, authorization }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to create proposal');
+  return data;
+}
+
+export async function castVote(vote: Omit<Vote, 'votingPower'>): Promise<Vote> {
+  const res = await fetch(`${BASE}/proposals/${encodeURIComponent(vote.proposalId)}/votes`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify(vote),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as any).error || 'Failed to cast vote');
+  return data;
+}
+
+export async function getSettings(): Promise<GovernanceSettings> {
+  const res = await fetch(`${BASE}/settings`, { headers: headers() });
+  if (!res.ok) throw new Error('Failed to fetch settings');
+  return res.json();
+}
+
+export async function updateSettings(
+  settings: GovernanceSettings,
+  authorization: GovernanceAuthorization,
+): Promise<GovernanceSettings> {
+  const res = await fetch(`${BASE}/settings`, {
+    method: 'PUT',
+    headers: headers(),
+    body: JSON.stringify({ payload: settings, authorization }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update settings');
+  return data;
+}
+
+export async function pinContent(content: object, authorization: GovernanceAuthorization): Promise<string> {
+  const res = await fetch(`${BASE}/ipfs/pin`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ payload: content, authorization }),
+  });
+  if (!res.ok) throw new Error('Failed to pin to IPFS');
+  const data = await res.json();
+  return data.ipfsHash as string;
+}
+
+export async function importFromSnapshot(
+  authorization: GovernanceAuthorization,
+): Promise<{ imported: number; skipped: number }> {
+  const res = await fetch(`${BASE}/import-snapshot`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ payload: {}, authorization }),
+  });
+  if (!res.ok) throw new Error('Failed to import from Snapshot');
+  return res.json();
+}
+
+export async function getLeaderboard(): Promise<GovernanceLeaderboard> {
+  const res = await fetch(`${BASE}/leaderboard`, { headers: headers() });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || 'Failed to fetch voting leaderboard');
+  if (!data || !Array.isArray(data.voters)) throw new Error('Governance API returned an invalid leaderboard');
+  return data;
+}
