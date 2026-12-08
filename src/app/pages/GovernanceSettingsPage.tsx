@@ -2,10 +2,19 @@ import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { useSignTypedData } from 'wagmi';
+import { useAppKit } from '@reown/appkit/react';
 import { getSettings, updateSettings, importFromSnapshot } from '../services/governanceService';
 import { authorizeGovernanceAction } from '../services/governanceAuthorization';
 import { GovernanceSettings, VoteType } from '../types/governance';
 import { Footer } from '../components/Footer';
+import { ErrorState } from '../components/ErrorState';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
 
 const VOTE_TYPES: { value: VoteType; label: string }[] = [
   { value: 'single-choice', label: 'Single Choice' },
@@ -15,7 +24,7 @@ const VOTE_TYPES: { value: VoteType; label: string }[] = [
 
 function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 border-b border-foreground">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
       <div className="min-w-0">
         <p className="text-sm font-medium">{label}</p>
         {hint && <p className="text-xs font-mono text-foreground/50 mt-0.5">{hint}</p>}
@@ -57,7 +66,8 @@ function NumberInput({
 }
 
 export function GovernanceSettingsPage() {
-  const { role, address } = useAuth();
+  const { role, address, isConnected, isLoading: membershipLoading } = useAuth();
+  const { open } = useAppKit();
   const { signTypedDataAsync } = useSignTypedData();
   const [settings, setSettings] = useState<GovernanceSettings | null>(null);
   const [draft, setDraft] = useState<GovernanceSettings | null>(null);
@@ -65,13 +75,21 @@ export function GovernanceSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
+  const loadSettings = () => {
+    setLoading(true);
+    setLoadFailed(false);
     getSettings()
       .then((s) => { setSettings(s); setDraft(s); })
-      .catch((e) => toast.error(e.message))
+      .catch((e) => {
+        console.error('Failed to load settings', e);
+        setLoadFailed(true);
+      })
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(loadSettings, []);
 
   function update<K extends keyof GovernanceSettings>(key: K, value: GovernanceSettings[K]) {
     setDraft((prev) => prev ? { ...prev, [key]: value } : prev);
@@ -125,20 +143,72 @@ export function GovernanceSettingsPage() {
   }
 
   if (role !== 'guardian') {
+    const isChecking = isConnected && membershipLoading;
+    const eyebrow = isChecking
+      ? 'Verifying Guardian access'
+      : isConnected
+        ? 'Guardian access required'
+        : 'Governance administration';
+    const heading = isChecking
+      ? 'Checking Guardian Membership'
+      : isConnected
+        ? 'Nucleus Guardian Required'
+        : 'Governance Settings';
+    const description = isChecking
+      ? 'We are checking your Nucleus membership on Optimism to confirm Guardian access.'
+      : isConnected
+        ? 'This wallet does not hold a valid Nucleus Guardian membership key. Connect another wallet to continue.'
+        : 'Connect your wallet. We will confirm that you hold an active Nucleus Guardian membership key before granting access.';
+
     return (
-      <div className="min-h-screen bg-background px-8 md:px-16 max-w-4xl mx-auto py-12">
-        <div className="border border-foreground rounded-[4px] p-8 text-center">
-          <p className="font-mono text-sm">Guardian access required.</p>
-          <p className="text-xs text-foreground/50 mt-1">Only Nucleus Guardians can modify governance settings.</p>
+      <>
+        <main className="min-h-[calc(100vh-160px)] bg-background flex items-center justify-center px-8 md:px-16 py-12">
+          <section className="w-full max-w-lg border border-foreground rounded-[4px] p-8 md:p-10 text-center shadow-xl">
+            <p className="text-xs font-mono uppercase tracking-wide text-foreground/60 mb-4">
+              {eyebrow}
+            </p>
+            <h2 className="max-w-sm mx-auto">{heading}</h2>
+            <p className="mt-4 text-foreground/70 leading-relaxed">
+              {description}
+            </p>
+            <button
+              onClick={() => open()}
+              disabled={isChecking}
+              className="mt-7 w-full inline-flex items-center justify-center h-12 px-8 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-accent border border-accent text-accent-foreground font-semibold hover:bg-foreground hover:border-foreground hover:text-background disabled:opacity-50 disabled:cursor-wait"
+            >
+              {isChecking ? 'Checking…' : isConnected ? 'Choose Another Wallet' : 'Connect Wallet'}
+            </button>
+            <p className="mt-6 text-[11px] font-mono uppercase tracking-[0.14em] text-foreground/60">
+              {isConnected
+                ? 'Guardian membership is verified live on Optimism.'
+                : 'Connecting is free and does not create a transaction.'}
+            </p>
+          </section>
+        </main>
+        <Footer />
+      </>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <>
+        <div className="min-h-[calc(100vh-160px)] bg-background flex items-center justify-center px-8 md:px-16 py-12">
+          <ErrorState
+            title="Settings Unavailable"
+            description="We could not load the governance settings right now. Please check your connection and try again."
+            onRetry={loadSettings}
+          />
         </div>
-      </div>
+        <Footer />
+      </>
     );
   }
 
   if (loading || !draft) {
     return (
-      <div className="min-h-screen bg-background px-8 md:px-16 max-w-4xl mx-auto py-12">
-        <div className="animate-pulse space-y-4 max-w-2xl">
+      <div className="min-h-screen bg-background px-8 md:px-16 max-w-6xl mx-auto py-12">
+        <div className="w-full animate-pulse space-y-4">
           {[1, 2, 3, 4].map((i) => <div key={i} className="h-14 bg-muted rounded" />)}
         </div>
       </div>
@@ -147,7 +217,7 @@ export function GovernanceSettingsPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <main className="px-8 md:px-16 max-w-4xl mx-auto py-12">
+      <main className="px-8 md:px-16 max-w-6xl mx-auto py-12">
 
         <div className="flex items-center justify-between mb-10">
           <div>
@@ -173,7 +243,7 @@ export function GovernanceSettingsPage() {
           </div>
         </div>
 
-        <div className="max-w-2xl space-y-10">
+        <div className="w-full space-y-10">
 
           {/* Voting Parameters */}
           <section>
@@ -193,15 +263,30 @@ export function GovernanceSettingsPage() {
               </SettingRow>
 
               <SettingRow label="Default Vote Type" hint="Pre-selected when creating a new proposal">
-                <select
+                <Select
                   value={draft.defaultVoteType}
-                  onChange={(e) => update('defaultVoteType', e.target.value as VoteType)}
-                  className="bg-muted border border-foreground rounded-[4px] px-3 py-1.5 text-sm font-mono focus:outline-none focus:border-foreground"
+                  onValueChange={(value) => update('defaultVoteType', value as VoteType)}
                 >
-                  {VOTE_TYPES.map((vt) => (
-                    <option key={vt.value} value={vt.value}>{vt.label}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-10 w-52 rounded-tl-[4px] rounded-tr-none rounded-br-[16px] rounded-bl-[4px] border-foreground bg-muted px-3 font-mono text-sm text-foreground shadow-none focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-accent">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    side="bottom"
+                    align="end"
+                    sideOffset={4}
+                    className="rounded-tl-[4px] rounded-tr-none rounded-br-[16px] rounded-bl-[4px] border-foreground bg-background text-foreground shadow-[4px_4px_0_0_#262424]"
+                  >
+                    {VOTE_TYPES.map((vt) => (
+                      <SelectItem
+                        key={vt.value}
+                        value={vt.value}
+                        className="cursor-pointer rounded-[2px] px-3 py-2.5 pr-9 font-mono text-sm focus:bg-accent focus:text-foreground data-[state=checked]:bg-accent"
+                      >
+                        {vt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </SettingRow>
             </div>
           </section>

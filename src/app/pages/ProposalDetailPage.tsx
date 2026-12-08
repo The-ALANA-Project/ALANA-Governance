@@ -11,6 +11,7 @@ import { useVotingPower } from '../services/votingPowerService';
 import { resolveEnsNames } from '../services/ensService';
 import { ProposalResult, GovernanceSettings, getProposalStatus } from '../types/governance';
 import { Footer } from '../components/Footer';
+import { ErrorState } from '../components/ErrorState';
 import { WalletIdentity } from '../components/WalletIdentity';
 
 const IPFS_GATEWAY = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/';
@@ -63,6 +64,7 @@ export function ProposalDetailPage() {
   const [settings, setSettings] = useState<GovernanceSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [bodyContent, setBodyContent] = useState<string>('');
   const [authorEns, setAuthorEns] = useState<string | null>(null);
   const [voterEnsNames, setVoterEnsNames] = useState<Record<string, string>>({});
@@ -84,6 +86,8 @@ export function ProposalDetailPage() {
 
   useEffect(() => {
     if (!id) return;
+    setLoading(true);
+    setError(null);
     Promise.all([
       getProposalResult(decodeURIComponent(id)),
       getSettings(),
@@ -111,9 +115,12 @@ export function ProposalDetailPage() {
           }
         }
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        console.error('Failed to load proposal', e);
+        setError(e?.message ?? 'error');
+      })
       .finally(() => setLoading(false));
-  }, [id, address]);
+  }, [id, address, attempt]);
 
   useEffect(() => {
     const author = result?.proposal.author;
@@ -223,13 +230,17 @@ export function ProposalDetailPage() {
   if (error || !result) {
     return (
       <div className="min-h-screen bg-background px-8 md:px-16 max-w-6xl mx-auto py-12">
-        <p className="text-destructive text-sm">{error ?? 'Proposal not found.'}</p>
-        <button
-          onClick={() => navigate('/#proposals')}
-          className="mt-4 inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background text-sm font-medium hover:bg-accent hover:text-foreground"
-        >
-          All Proposals
-        </button>
+        <ErrorState
+          title={error ? 'Proposal Unavailable' : 'Proposal Not Found'}
+          description={
+            error
+              ? 'We could not load this proposal right now. Please check your connection and try again.'
+              : 'This proposal does not exist or has been removed.'
+          }
+          onRetry={error ? () => setAttempt((n) => n + 1) : undefined}
+          secondaryLabel="All Proposals"
+          onSecondary={() => navigate('/#proposals')}
+        />
       </div>
     );
   }

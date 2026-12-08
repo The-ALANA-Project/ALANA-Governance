@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAppKit } from '@reown/appkit/react';
 import { formatDistanceToNow, format } from 'date-fns';
 import { Footer } from '../components/Footer';
+import { ErrorState } from '../components/ErrorState';
 import { WalletIdentity } from '../components/WalletIdentity';
 import { siteConfig } from '../config/site';
 import { useAuth } from '../contexts/AuthContext';
@@ -133,12 +134,19 @@ export function HomePage() {
   const [tab, setTab] = useState<TabFilter>('all');
   const [authorEnsNames, setAuthorEnsNames] = useState<Record<string, string>>({});
 
-  useEffect(() => {
+  const loadProposals = () => {
+    setLoading(true);
+    setError(null);
     getProposals()
       .then(setProposals)
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        console.error('Failed to load proposals', e);
+        setError(e?.message ?? 'error');
+      })
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(loadProposals, []);
 
   useEffect(() => {
     if (proposals.length === 0) return;
@@ -303,15 +311,11 @@ export function HomePage() {
         )}
 
         {error && (
-          <div className="border border-destructive rounded-[4px] p-5 text-sm text-destructive">
-            <p>Failed to load proposals: {error}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="mt-3 font-mono text-xs underline underline-offset-4"
-            >
-              Try again
-            </button>
-          </div>
+          <ErrorState
+            title="Proposals Unavailable"
+            description="We could not load the proposals right now. Please check your connection and try again."
+            onRetry={loadProposals}
+          />
         )}
 
         {!loading && !error && filtered.length === 0 && (

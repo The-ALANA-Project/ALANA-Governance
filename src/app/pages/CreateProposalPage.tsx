@@ -220,14 +220,14 @@ export function CreateProposalPage() {
 
         <button
           onClick={() => navigate('/')}
-          className="text-xs font-mono text-foreground/50 hover:text-foreground transition-colors mb-8 block"
+          className="mb-8 inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground bg-foreground px-6 py-2.5 text-sm font-medium text-background transition-colors hover:bg-accent hover:text-foreground"
         >
-          ← Back
+          Back
         </button>
 
         <h2 className="mb-8">New Proposal</h2>
 
-        <form onSubmit={handleSubmit} className="space-y-8 max-w-2xl">
+        <form onSubmit={handleSubmit} className="w-full space-y-8">
 
           {/* Title */}
           <div className="space-y-2">

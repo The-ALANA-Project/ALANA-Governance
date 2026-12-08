@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Medal } from '@phosphor-icons/react';
 import { format } from 'date-fns';
 import { Footer } from '../components/Footer';
+import { ErrorState } from '../components/ErrorState';
 import { WalletIdentity } from '../components/WalletIdentity';
 import { getLeaderboard } from '../services/governanceService';
 import { resolveEnsNames } from '../services/ensService';
@@ -9,7 +10,7 @@ import { GovernanceLeaderboard } from '../types/governance';
 
 function escapeCsv(value: string | number) {
   const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function VotingLeaderboardPage() {
@@ -24,7 +25,10 @@ export function VotingLeaderboardPage() {
     setError(null);
     getLeaderboard()
       .then(setData)
-      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Failed to load leaderboard'))
+      .catch((cause) => {
+        console.error('Failed to load leaderboard', cause);
+        setError(cause instanceof Error ? cause.message : 'error');
+      })
       .finally(() => setLoading(false));
   };
 
@@ -140,12 +144,11 @@ export function VotingLeaderboardPage() {
           )}
 
           {!loading && error && (
-            <div className="border border-destructive rounded-[4px] p-6">
-              <p className="text-destructive text-sm">{error}</p>
-              <button onClick={load} className="mt-3 text-xs font-mono underline underline-offset-4">
-                Try again
-              </button>
-            </div>
+            <ErrorState
+              title="Leaderboard Unavailable"
+              description="We could not load voter participation right now. Please check your connection and try again."
+              onRetry={load}
+            />
           )}
 
           {!loading && !error && data?.voters.length === 0 && (
