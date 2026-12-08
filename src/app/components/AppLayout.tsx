@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { SideShelfMenu } from './SideShelfMenu';
 import { Toaster } from 'sonner';
 import { SidebarSimple, X } from '@phosphor-icons/react';
 import { siteConfig } from '../config/site';
+import { PageLoader } from './PageLoader';
 
 const PAGE_META: Record<string, { title: string; description: string }> = {
   '/': { title: 'ALANA Governance', description: siteConfig.description },
@@ -85,7 +86,9 @@ export function AppLayout() {
 
       {/* ── Page Content ────────────────────────────────────────────────── */}
       <main role="main">
-        <Outlet />
+        <Suspense fallback={<PageLoader />}>
+          <Outlet />
+        </Suspense>
       </main>
 
 {/* ── Toast Notifications ─────────────────────────────────────────── */}
