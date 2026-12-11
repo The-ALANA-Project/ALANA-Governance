@@ -245,17 +245,15 @@ export function HomePage() {
       {/* ── Proposals ─────────────────────────────────────────────────────── */}
       <section id="proposals" className="scroll-mt-20 px-8 md:px-16 max-w-6xl mx-auto py-16" aria-label="Proposals">
 
-        <div className="flex items-start justify-between gap-4 mb-10">
-          <div>
-            <h2 className="mb-2">Proposals</h2>
-            <p className="text-foreground/70 text-base max-w-lg">
-              Shape the future of The ALANA Project. Vote on proposals or submit one yourself.
-            </p>
-          </div>
+        <div className="mb-10">
+          <h2 className="mb-2">Proposals</h2>
+          <p className="text-foreground/70 text-base max-w-lg">
+            Shape the future of The ALANA Project. Vote on proposals or submit one yourself.
+          </p>
           {isAuthenticated && (
             <button
               onClick={() => navigate('/create-proposal')}
-              className="shrink-0 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background px-6 py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors"
+              className="mt-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background px-6 py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors"
             >
               New Proposal
             </button>
@@ -272,7 +270,7 @@ export function HomePage() {
               Connect your wallet to vote
             </button>
             <p className="text-xs font-mono text-foreground/60">
-              Only wallets with a valid Nucleus membership key can participate.
+              Only wallets with a valid ALANA membership key can participate.
             </p>
           </div>
         )}

@@ -291,6 +291,22 @@ app.get("/alana-governance/leaderboard", async (c) => {
   return c.json({ voters, totalProposals: proposals.length, totalVotes, generatedAt: now });
 });
 
+function validateProposalContent(body: any): string | null {
+  if (!body || typeof body !== "object") return "Proposal content is invalid";
+  if (
+    typeof body.title !== "string" ||
+    !body.title.trim() ||
+    body.title.trim().length > 140 ||
+    typeof body.body !== "string" ||
+    body.body.length > MAX_BODY_LENGTH ||
+    !Array.isArray(body.choices) ||
+    body.choices.length < 2 ||
+    body.choices.length > 8 ||
+    body.choices.some((choice: unknown) => typeof choice !== "string" || !choice.trim() || choice.length > 200)
+  ) return "Proposal content is invalid";
+  return null;
+}
+
 app.post("/alana-governance/proposals", async (c) => {
   const { payload: body, authorization } = await c.req.json();
   let actor: string;
@@ -303,16 +319,8 @@ app.post("/alana-governance/proposals", async (c) => {
     return c.json({ error: "title, author and choices are required" }, 400);
   }
   if (actor !== String(body.author).toLowerCase()) return c.json({ error: "Author must match the signing wallet" }, 403);
-  if (
-    typeof body.title !== "string" ||
-    body.title.trim().length > 140 ||
-    typeof body.body !== "string" ||
-    body.body.length > MAX_BODY_LENGTH ||
-    !Array.isArray(body.choices) ||
-    body.choices.length < 2 ||
-    body.choices.length > 8 ||
-    body.choices.some((choice: unknown) => typeof choice !== "string" || !choice.trim() || choice.length > 200)
-  ) return c.json({ error: "Proposal content is invalid" }, 400);
+  const invalid = validateProposalContent(body);
+  if (invalid) return c.json({ error: invalid }, 400);
   const settings = (await kv.get("alana:gov:settings")) ?? DEFAULT_SETTINGS;
   const now = Date.now();
   const start = body.start ?? now + (settings as any).votingDelayHours * 3600 * 1000;
@@ -339,6 +347,77 @@ app.post("/alana-governance/proposals", async (c) => {
   await kv.set(`alana:gov:proposal:${id}`, proposal);
   await kv.set(`alana:gov:votes:${id}`, []);
   return c.json(proposal, 201);
+});
+
+// Authors may edit or delete their own proposal until voting starts.
+async function loadEditableProposal(id: string, actor: string) {
+  const existing: any = await kv.get(`alana:gov:proposal:${id}`);
+  if (!existing) return { error: "Proposal not found", status: 404 as const };
+  if (existing.isSnapshot) return { error: "Imported Snapshot proposals cannot be changed", status: 403 as const };
+  if (String(existing.author).toLowerCase() !== actor) {
+    return { error: "Only the author can change this proposal", status: 403 as const };
+  }
+  if (existing.start <= Date.now()) {
+    return { error: "Voting has started, so this proposal can no longer be changed", status: 409 as const };
+  }
+  return { existing };
+}
+
+app.put("/alana-governance/proposals/:id", async (c) => {
+  const id = c.req.param("id");
+  const { payload: body, authorization } = await c.req.json();
+  let actor: string;
+  try {
+    ({ actor } = await verifyAction("update-proposal", body, authorization));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
+  }
+  if (!body || body.id !== id) return c.json({ error: "Proposal id mismatch" }, 400);
+  const loaded = await loadEditableProposal(id, actor);
+  if ("error" in loaded) return c.json({ error: loaded.error }, loaded.status);
+  const invalid = validateProposalContent(body);
+  if (invalid) return c.json({ error: invalid }, 400);
+
+  const now = Date.now();
+  const { start, end } = body;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return c.json({ error: "Invalid voting period" }, 400);
+  }
+  if (start <= now) return c.json({ error: "Voting must start in the future" }, 400);
+
+  const settings = (await kv.get("alana:gov:settings")) ?? DEFAULT_SETTINGS;
+  const updated = {
+    ...loaded.existing,
+    title: body.title.trim(),
+    body: body.body,
+    ipfsHash: typeof body.ipfsHash === "string" && body.ipfsHash ? body.ipfsHash : undefined,
+    choices: body.choices.map((choice: string) => choice.trim()),
+    voteType: ["single-choice", "approval", "weighted"].includes(body.voteType)
+      ? body.voteType
+      : loaded.existing.voteType ?? (settings as any).defaultVoteType ?? "single-choice",
+    start,
+    end,
+    updatedAt: now,
+  };
+  await kv.set(`alana:gov:proposal:${id}`, updated);
+  return c.json(updated);
+});
+
+app.delete("/alana-governance/proposals/:id", async (c) => {
+  const id = c.req.param("id");
+  const { payload: body, authorization } = await c.req.json();
+  let actor: string;
+  try {
+    ({ actor } = await verifyAction("delete-proposal", body, authorization));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
+  }
+  if (!body || body.id !== id) return c.json({ error: "Proposal id mismatch" }, 400);
+  const loaded = await loadEditableProposal(id, actor);
+  if ("error" in loaded) return c.json({ error: loaded.error }, loaded.status);
+  await kv.del(`alana:gov:proposal:${id}`);
+  await kv.del(`alana:gov:votes:${id}`);
+  return c.json({ deleted: true });
 });
 
 // ── Votes ─────────────────────────────────────────────────────────────────────

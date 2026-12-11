@@ -1,15 +1,16 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
-import { addHours, addDays } from 'date-fns';
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { addHours, addDays, format } from 'date-fns';
 import { toast } from 'sonner';
 import MDEditor from '@uiw/react-md-editor';
 import { useAuth } from '../contexts/AuthContext';
 import { useSignTypedData } from 'wagmi';
 import { useAppKit } from '@reown/appkit/react';
-import { createProposal, getSettings, pinContent } from '../services/governanceService';
+import { createProposal, getProposalResult, getSettings, pinContent, updateProposal } from '../services/governanceService';
 import { authorizeGovernanceAction } from '../services/governanceAuthorization';
-import { GovernanceSettings, VoteType } from '../types/governance';
+import { GovernanceSettings, Proposal, VoteType, getProposalStatus } from '../types/governance';
 import { Footer } from '../components/Footer';
+import { ErrorState } from '../components/ErrorState';
 
 const VOTE_TYPES: { value: VoteType; label: string; description: string }[] = [
   { value: 'single-choice', label: 'Single Choice', description: 'Voters pick exactly one option.' },
@@ -50,8 +51,34 @@ function toDatetimeLocal(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+interface ProposalDraft {
+  title: string;
+  body: string;
+  choices: string[];
+  voteType: VoteType;
+  useDefaultTiming: boolean;
+  startTime: string;
+  endTime: string;
+  pinToIPFS: boolean;
+  savedAt: number;
+}
+
+// Drafts live in this browser only, keyed by wallet address.
+const draftKey = (address: string) => `alana-gov-draft:${address.toLowerCase()}`;
+
+function readDraft(address: string): ProposalDraft | null {
+  try {
+    const raw = localStorage.getItem(draftKey(address));
+    return raw ? (JSON.parse(raw) as ProposalDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function CreateProposalPage() {
   const navigate = useNavigate();
+  const { id: editId } = useParams<{ id: string }>();
+  const isEdit = Boolean(editId);
   const { isAuthenticated, isConnected, isLoading: membershipLoading, address } = useAuth();
   const { open } = useAppKit();
   const { signTypedDataAsync } = useSignTypedData();
@@ -69,10 +96,21 @@ export function CreateProposalPage() {
   const [useDefaultTiming, setUseDefaultTiming] = useState(true);
   const [pinToIPFS, setPinToIPFS] = useState(true);
 
+  // Edit mode: the proposal being changed, and whether it can still be edited.
+  const [existing, setExisting] = useState<Proposal | null>(null);
+  const [loadingExisting, setLoadingExisting] = useState(isEdit);
+  const [existingError, setExistingError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // Draft state (create mode only).
+  const draftChecked = useRef(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+
   useEffect(() => {
     getSettings()
       .then((s) => {
         setSettings(s);
+        if (isEdit) return;
         setVoteType(s.defaultVoteType);
         const start = addHours(new Date(), s.votingDelayHours).getTime();
         const end = addDays(new Date(start), s.votingPeriodDays).getTime();
@@ -80,6 +118,7 @@ export function CreateProposalPage() {
         setEndTime(toDatetimeLocal(end));
       })
       .catch(() => {
+        if (isEdit) return;
         const start = addHours(new Date(), 24).getTime();
         const end = addDays(new Date(start), 6).getTime();
         setStartTime(toDatetimeLocal(start));
@@ -87,6 +126,71 @@ export function CreateProposalPage() {
       })
       .finally(() => setFetching(false));
   }, []);
+
+  useEffect(() => {
+    if (!isEdit || !editId) return;
+    setLoadingExisting(true);
+    setExistingError(false);
+    getProposalResult(editId)
+      .then(({ proposal }) => {
+        setExisting(proposal);
+        setTitle(proposal.title);
+        setBody(proposal.body);
+        setChoices(proposal.choices);
+        setVoteType(proposal.voteType);
+        setUseDefaultTiming(false);
+        setStartTime(toDatetimeLocal(proposal.start));
+        setEndTime(toDatetimeLocal(proposal.end));
+        setPinToIPFS(Boolean(proposal.ipfsHash));
+      })
+      .catch((e) => {
+        console.error('Failed to load proposal for editing', e);
+        setExistingError(true);
+      })
+      .finally(() => setLoadingExisting(false));
+  }, [isEdit, editId, attempt]);
+
+  useEffect(() => {
+    if (isEdit || !address || fetching || draftChecked.current) return;
+    draftChecked.current = true;
+    const draft = readDraft(address);
+    if (!draft) return;
+    setTitle(draft.title);
+    setBody(draft.body);
+    setChoices(draft.choices);
+    setVoteType(draft.voteType);
+    setPinToIPFS(draft.pinToIPFS);
+    // Only restore a custom schedule if it has not already passed.
+    if (!draft.useDefaultTiming && new Date(draft.startTime).getTime() > Date.now()) {
+      setUseDefaultTiming(false);
+      setStartTime(draft.startTime);
+      setEndTime(draft.endTime);
+    }
+    setDraftSavedAt(draft.savedAt);
+  }, [isEdit, address, fetching]);
+
+  function saveDraft() {
+    if (!address) return;
+    const draft: ProposalDraft = {
+      title, body, choices, voteType, useDefaultTiming, startTime, endTime, pinToIPFS, savedAt: Date.now(),
+    };
+    try {
+      localStorage.setItem(draftKey(address), JSON.stringify(draft));
+      setDraftSavedAt(draft.savedAt);
+      toast.success('Draft saved on this device.');
+    } catch {
+      toast.error('Could not save the draft. Browser storage may be full or disabled.');
+    }
+  }
+
+  function discardDraft() {
+    if (address) localStorage.removeItem(draftKey(address));
+    setDraftSavedAt(null);
+    setTitle('');
+    setBody(PROPOSAL_TEMPLATE);
+    setChoices(DEFAULT_CHOICES);
+    toast.success('Draft discarded.');
+  }
 
   function addChoice() {
     setChoices((prev) => [...prev, '']);
@@ -119,6 +223,10 @@ export function CreateProposalPage() {
       toast.error('End time must be after start time.');
       return;
     }
+    if (isEdit && (!startMs || !endMs || startMs <= Date.now())) {
+      toast.error('Voting must start in the future.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -136,6 +244,29 @@ export function CreateProposalPage() {
         } catch {
           toast.error('IPFS pinning failed — continuing without IPFS.');
         }
+      }
+
+      if (isEdit && editId) {
+        const updatePayload = {
+          id: editId,
+          title: trimmedTitle,
+          body: trimmedBody,
+          ipfsHash,
+          choices: validChoices,
+          voteType,
+          start: startMs,
+          end: endMs,
+        };
+        const updateAuthorization = await authorizeGovernanceAction(
+          signTypedDataAsync,
+          'update-proposal',
+          address,
+          updatePayload,
+        );
+        await updateProposal(editId, updatePayload, updateAuthorization);
+        toast.success('Proposal updated.');
+        navigate(`/proposal/${encodeURIComponent(editId)}`);
+        return;
       }
 
       const proposalPayload = {
@@ -157,6 +288,7 @@ export function CreateProposalPage() {
       );
       const proposal = await createProposal(proposalPayload, authorization);
 
+      localStorage.removeItem(draftKey(address));
       toast.success('Proposal created.');
       navigate(`/proposal/${encodeURIComponent(proposal.id)}`);
     } catch (err: any) {
@@ -214,18 +346,90 @@ export function CreateProposalPage() {
     );
   }
 
+  if (isEdit) {
+    if (loadingExisting) {
+      return (
+        <div className="min-h-screen bg-background px-8 md:px-16 max-w-6xl mx-auto py-12">
+          <div className="animate-pulse space-y-4">
+            <div className="h-8 bg-muted rounded w-1/3" />
+            <div className="h-12 bg-muted rounded w-full" />
+            <div className="h-64 bg-muted rounded w-full" />
+          </div>
+        </div>
+      );
+    }
+    const backToProposal = () => navigate(`/proposal/${encodeURIComponent(editId!)}`);
+    if (existingError || !existing) {
+      return (
+        <>
+          <div className="min-h-[calc(100vh-160px)] bg-background flex items-center justify-center px-8 md:px-16 py-12">
+            <ErrorState
+              title="Proposal Unavailable"
+              description="We could not load this proposal right now. Please check your connection and try again."
+              onRetry={() => setAttempt((n) => n + 1)}
+              secondaryLabel="All Proposals"
+              onSecondary={() => navigate('/#proposals')}
+            />
+          </div>
+          <Footer />
+        </>
+      );
+    }
+    const isAuthor = existing.author.toLowerCase() === address?.toLowerCase();
+    if (!isAuthor || existing.isSnapshot || getProposalStatus(existing) !== 'pending') {
+      const reason = existing.isSnapshot
+        ? 'Imported Snapshot proposals cannot be changed.'
+        : !isAuthor
+          ? 'Only the wallet that created this proposal can edit it. Connect that wallet to continue.'
+          : 'Voting has already started, so this proposal can no longer be changed.';
+      return (
+        <>
+          <div className="min-h-[calc(100vh-160px)] bg-background flex items-center justify-center px-8 md:px-16 py-12">
+            <ErrorState
+              title="Editing Not Available"
+              description={reason}
+              secondaryLabel="Back to Proposal"
+              onSecondary={backToProposal}
+            />
+          </div>
+          <Footer />
+        </>
+      );
+    }
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <main className="px-8 md:px-16 max-w-6xl mx-auto py-12">
 
         <button
-          onClick={() => navigate('/')}
+          onClick={() => (isEdit ? navigate(`/proposal/${encodeURIComponent(editId!)}`) : navigate('/'))}
           className="mb-8 inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground bg-foreground px-6 py-2.5 text-sm font-medium text-background transition-colors hover:bg-accent hover:text-foreground"
         >
           Back
         </button>
 
-        <h2 className="mb-8">New Proposal</h2>
+        <h2 className="mb-2">{isEdit ? 'Edit Proposal' : 'New Proposal'}</h2>
+        {isEdit && existing && (
+          <p className="mb-8 text-sm text-foreground/60">
+            You can edit or delete this proposal until voting starts on {format(new Date(existing.start), 'MMM d, yyyy, HH:mm')}.
+          </p>
+        )}
+        {!isEdit && draftSavedAt && (
+          <div className="mt-6 mb-8 flex flex-col gap-3 border border-foreground rounded-[4px] bg-accent/20 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <p className="font-mono text-xs">
+              Draft from {format(new Date(draftSavedAt), 'MMM d, HH:mm')} restored. Stored on this device only.
+            </p>
+            <button
+              type="button"
+              onClick={discardDraft}
+              className="self-start font-mono text-xs underline underline-offset-4 hover:text-foreground/70 sm:self-auto"
+            >
+              Discard draft
+            </button>
+          </div>
+        )}
+        {!isEdit && !draftSavedAt && <div className="mb-6" />}
 
         <form onSubmit={handleSubmit} className="w-full space-y-8">
 
@@ -331,14 +535,14 @@ export function CreateProposalPage() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className="block text-sm font-mono">Voting Period</label>
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-foreground/60">
+              {!isEdit && <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-foreground/60">
                 <span className={`w-4 h-4 rounded-[4px] border border-foreground/40 flex-shrink-0 flex items-center justify-center ${useDefaultTiming ? 'bg-foreground' : ''}`}>
                   {useDefaultTiming && <span className="text-background text-xs leading-none">✓</span>}
                 </span>
                 <input type="checkbox" className="sr-only" checked={useDefaultTiming} onChange={(e) => setUseDefaultTiming(e.target.checked)} />
                 Use defaults
                 {settings && ` (${settings.votingDelayHours}h delay · ${settings.votingPeriodDays}d voting)`}
-              </label>
+              </label>}
             </div>
             {!useDefaultTiming && (
               <div className="grid grid-cols-2 gap-4">
@@ -365,17 +569,27 @@ export function CreateProposalPage() {
           </div>
 
           {/* Submit */}
-          <div className="flex gap-4 pt-2">
+          <div className="flex flex-wrap gap-4 pt-2">
             <button
               type="submit"
               disabled={loading || fetching}
               className="rounded-[4px] bg-foreground text-background px-8 py-3 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {loading ? 'Creating…' : 'Create Proposal'}
+              {loading ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save Changes' : 'Create Proposal'}
             </button>
+            {!isEdit && (
+              <button
+                type="button"
+                onClick={saveDraft}
+                disabled={loading}
+                className="rounded-[4px] border border-foreground px-8 py-3 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Save Draft
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => (isEdit ? navigate(`/proposal/${encodeURIComponent(editId!)}`) : navigate('/'))}
               className="rounded-[4px] border border-foreground px-8 py-3 text-sm font-medium hover:bg-foreground hover:text-background transition-colors"
             >
               Cancel

@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
       { path: 'proposals', element: <Navigate to="/#proposals" replace /> },
       { path: 'proposal/:id', Component: ProposalDetailPage },
       { path: 'create-proposal', Component: CreateProposalPage },
+      { path: 'proposal/:id/edit', Component: CreateProposalPage },
       { path: 'gov-settings', Component: GovernanceSettingsPage },
 
       // ── Fallback ──────────────────────────────────────────────────────

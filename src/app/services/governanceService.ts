@@ -43,6 +43,31 @@ export async function createProposal(
   return data;
 }
 
+export async function updateProposal(
+  id: string,
+  payload: Record<string, unknown>,
+  authorization: GovernanceAuthorization,
+): Promise<Proposal> {
+  const res = await fetch(`${BASE}/proposals/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: headers(),
+    body: JSON.stringify({ payload, authorization }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update proposal');
+  return data;
+}
+
+export async function deleteProposal(id: string, authorization: GovernanceAuthorization): Promise<void> {
+  const res = await fetch(`${BASE}/proposals/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: headers(),
+    body: JSON.stringify({ payload: { id }, authorization }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to delete proposal');
+}
+
 export async function castVote(vote: Omit<Vote, 'votingPower'>): Promise<Vote> {
   const res = await fetch(`${BASE}/proposals/${encodeURIComponent(vote.proposalId)}/votes`, {
     method: 'POST',

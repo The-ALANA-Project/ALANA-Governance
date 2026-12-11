@@ -6,7 +6,8 @@ import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useAuth } from '../contexts/AuthContext';
-import { getProposalResult, castVote, getSettings } from '../services/governanceService';
+import { getProposalResult, castVote, getSettings, deleteProposal } from '../services/governanceService';
+import { authorizeGovernanceAction } from '../services/governanceAuthorization';
 import { useVotingPower } from '../services/votingPowerService';
 import { resolveEnsNames } from '../services/ensService';
 import { ProposalResult, GovernanceSettings, getProposalStatus } from '../types/governance';
@@ -75,6 +76,10 @@ export function ProposalDetailPage() {
   const [isVoting, setIsVoting] = useState(false);
   const [hasVoted, setHasVoted] = useState(false);
   const [myVote, setMyVote] = useState<any>(null);
+
+  // Author actions (edit / delete before voting starts)
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const { signTypedDataAsync } = useSignTypedData();
 
@@ -247,6 +252,34 @@ export function ProposalDetailPage() {
 
   const { proposal, votes, scores, scoresTotal, quorumReached } = result;
   const status = getProposalStatus(proposal);
+  const canManage =
+    !!address &&
+    proposal.author.toLowerCase() === address.toLowerCase() &&
+    status === 'pending' &&
+    !proposal.isSnapshot;
+
+  async function handleDelete() {
+    if (!address) return;
+    setIsDeleting(true);
+    try {
+      const authorization = await authorizeGovernanceAction(
+        signTypedDataAsync,
+        'delete-proposal',
+        address,
+        { id: proposal.id },
+      );
+      await deleteProposal(proposal.id, authorization);
+      toast.success('Proposal deleted.');
+      navigate('/#proposals');
+    } catch (e: any) {
+      if (e?.name === 'UserRejectedRequestError') {
+        toast.error('Deletion cancelled.');
+      } else {
+        toast.error(e?.message ?? 'Failed to delete proposal.');
+      }
+      setIsDeleting(false);
+    }
+  }
   const quorum = proposal.quorum ?? settings?.quorum ?? 500;
   const quorumPct = Math.min((scoresTotal / quorum) * 100, 100);
 
@@ -265,54 +298,101 @@ export function ProposalDetailPage() {
           All Proposals
         </button>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Title + meta */}
+        <div className="mb-8">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <span className={`text-xs font-mono px-2 py-0.5 rounded-[4px] uppercase tracking-wide ${
+              status === 'active' ? 'bg-accent text-foreground' :
+              status === 'pending' ? 'bg-muted text-foreground' :
+              'bg-foreground text-background'
+            }`}>{status}</span>
+            <span className="text-xs font-mono text-foreground/50">
+              {VOTE_TYPE_LABELS[proposal.voteType]}
+            </span>
+            {proposal.isSnapshot && (
+              <span className="text-xs font-mono text-foreground/40 border border-foreground px-1.5 py-0.5 rounded-[4px]">
+                Snapshot
+              </span>
+            )}
+          </div>
+          <h2 className="mb-4" style={{ fontFamily: 'var(--font-sans)', fontSize: '28px' }}>
+            {proposal.title}
+          </h2>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono text-foreground/50">
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <span>By</span>
+              <WalletIdentity
+                address={proposal.author}
+                ensName={authorEns}
+                className="max-w-52"
+              />
+            </span>
+            <span>·</span>
+            <span>Created {format(new Date(proposal.createdAt), 'MMM d, yyyy')}</span>
+            <span>·</span>
+            {status === 'active' && (
+              <span>Ends {formatDistanceToNow(new Date(proposal.end), { addSuffix: true })}</span>
+            )}
+            {status === 'pending' && (
+              <span>Starts {formatDistanceToNow(new Date(proposal.start), { addSuffix: true })}</span>
+            )}
+            {status === 'closed' && (
+              <span>Ended {format(new Date(proposal.end), 'MMM d, yyyy')}</span>
+            )}
+          </div>
+          {canManage && (
+            <div className="mt-6 border border-foreground rounded-[4px] p-4">
+              {!confirmingDelete ? (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-xs font-mono text-foreground/60">
+                    You can edit or delete this proposal until voting starts.
+                  </p>
+                  <div className="flex gap-3">
+                    <button
+                      onClick={() => navigate(`/proposal/${encodeURIComponent(proposal.id)}/edit`)}
+                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background text-sm font-medium hover:bg-accent hover:text-foreground"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => setConfirmingDelete(true)}
+                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground text-sm font-medium hover:bg-destructive hover:border-destructive hover:text-destructive-foreground"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm">
+                    Delete this proposal permanently? This cannot be undone.
+                  </p>
+                  <div className="flex gap-3">
+                    <button
+                      onClick={handleDelete}
+                      disabled={isDeleting}
+                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-destructive text-destructive-foreground text-sm font-medium hover:bg-foreground disabled:opacity-50 disabled:cursor-wait"
+                    >
+                      {isDeleting ? 'Deleting…' : 'Yes, Delete'}
+                    </button>
+                    <button
+                      onClick={() => setConfirmingDelete(false)}
+                      disabled={isDeleting}
+                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground text-sm font-medium hover:bg-foreground hover:text-background disabled:opacity-50"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
 
           {/* Left: Proposal body */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Title + meta */}
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-3">
-                <span className={`text-xs font-mono px-2 py-0.5 rounded-[4px] uppercase tracking-wide ${
-                  status === 'active' ? 'bg-accent text-foreground' :
-                  status === 'pending' ? 'bg-muted text-foreground' :
-                  'bg-foreground text-background'
-                }`}>{status}</span>
-                <span className="text-xs font-mono text-foreground/50">
-                  {VOTE_TYPE_LABELS[proposal.voteType]}
-                </span>
-                {proposal.isSnapshot && (
-                  <span className="text-xs font-mono text-foreground/40 border border-foreground px-1.5 py-0.5 rounded-[4px]">
-                    Snapshot
-                  </span>
-                )}
-              </div>
-              <h2 className="mb-4" style={{ fontFamily: 'var(--font-sans)', fontSize: '28px' }}>
-                {proposal.title}
-              </h2>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono text-foreground/50">
-                <span className="inline-flex min-w-0 items-center gap-1">
-                  <span>By</span>
-                  <WalletIdentity
-                    address={proposal.author}
-                    ensName={authorEns}
-                    className="max-w-52"
-                  />
-                </span>
-                <span>·</span>
-                <span>Created {format(new Date(proposal.createdAt), 'MMM d, yyyy')}</span>
-                <span>·</span>
-                {status === 'active' && (
-                  <span>Ends {formatDistanceToNow(new Date(proposal.end), { addSuffix: true })}</span>
-                )}
-                {status === 'pending' && (
-                  <span>Starts {formatDistanceToNow(new Date(proposal.start), { addSuffix: true })}</span>
-                )}
-                {status === 'closed' && (
-                  <span>Ended {format(new Date(proposal.end), 'MMM d, yyyy')}</span>
-                )}
-              </div>
-            </div>
-
             {/* Body */}
             {bodyContent && (
               <div className="border border-foreground rounded-[4px] p-6 text-[15px] leading-[1.75] text-foreground/90">
@@ -423,8 +503,20 @@ export function ProposalDetailPage() {
           </div>
 
           {/* Right: Vote panel */}
-          <div className="space-y-4">
-            <div className="border border-foreground rounded-[4px] p-5 sticky top-24">
+          <div className="space-y-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
+            {/* Timeline */}
+            <div className="border border-foreground rounded-[4px] bg-background p-4 text-xs font-mono space-y-2">
+              <div className="flex justify-between text-foreground/60">
+                <span>Start</span>
+                <span>{format(new Date(proposal.start), 'MMM d, HH:mm')}</span>
+              </div>
+              <div className="flex justify-between text-foreground/60">
+                <span>End</span>
+                <span>{format(new Date(proposal.end), 'MMM d, HH:mm')}</span>
+              </div>
+            </div>
+
+            <div className="border border-foreground rounded-[4px] bg-background p-5">
               <h4 className="text-sm font-mono mb-1" style={{ fontSize: '14px' }}>Cast Your Vote</h4>
 
               {isAuthenticated && (
@@ -546,18 +638,6 @@ export function ProposalDetailPage() {
                   </p>
                 </div>
               )}
-            </div>
-
-            {/* Timeline */}
-            <div className="border border-foreground rounded-[4px] p-4 text-xs font-mono space-y-2">
-              <div className="flex justify-between text-foreground/60">
-                <span>Start</span>
-                <span>{format(new Date(proposal.start), 'MMM d, HH:mm')}</span>
-              </div>
-              <div className="flex justify-between text-foreground/60">
-                <span>End</span>
-                <span>{format(new Date(proposal.end), 'MMM d, HH:mm')}</span>
-              </div>
             </div>
           </div>
         </div>
