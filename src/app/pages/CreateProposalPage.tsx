@@ -404,7 +404,7 @@ export function CreateProposalPage() {
 
         <button
           onClick={() => (isEdit ? navigate(`/proposal/${encodeURIComponent(editId!)}`) : navigate('/'))}
-          className="mb-8 inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground bg-foreground px-6 py-2.5 text-sm font-medium text-background transition-colors hover:bg-accent hover:text-foreground"
+          className="mb-8 inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent px-6 py-2.5 text-sm font-medium text-accent-foreground transition-colors hover:bg-foreground hover:text-accent"
         >
           Back
         </button>
@@ -573,7 +573,7 @@ export function CreateProposalPage() {
             <button
               type="submit"
               disabled={loading || fetching}
-              className="rounded-[4px] bg-foreground text-background px-8 py-3 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="rounded-[4px] border border-accent bg-accent text-accent-foreground px-8 py-3 text-sm font-medium hover:bg-foreground hover:text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {loading ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save Changes' : 'Create Proposal'}
             </button>

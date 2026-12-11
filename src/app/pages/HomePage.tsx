@@ -253,7 +253,7 @@ export function HomePage() {
           {isAuthenticated && (
             <button
               onClick={() => navigate('/create-proposal')}
-              className="mt-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background px-6 py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors"
+              className="mt-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent text-accent-foreground px-6 py-2.5 text-sm font-medium hover:bg-foreground hover:text-accent transition-colors"
             >
               New Proposal
             </button>
@@ -281,9 +281,9 @@ export function HomePage() {
             <button
               key={t.key}
               onClick={() => setTab(t.key)}
-              className={`px-4 py-2.5 text-sm font-mono transition-colors border-b-2 -mb-px ${
+              className={`px-4 py-2.5 text-sm font-mono transition-colors border-b-4 ${
                 tab === t.key
-                  ? 'border-foreground text-foreground'
+                  ? 'border-accent text-foreground'
                   : 'border-transparent text-foreground/50 hover:text-foreground'
               }`}
             >

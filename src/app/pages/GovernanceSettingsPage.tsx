@@ -236,7 +236,7 @@ export function GovernanceSettingsPage() {
             <button
               onClick={handleSave}
               disabled={!dirty || saving}
-              className="rounded-[4px] bg-foreground text-background px-6 py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="rounded-[4px] border border-accent bg-accent text-accent-foreground px-6 py-2.5 text-sm font-medium hover:bg-foreground hover:text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {saving ? 'Saving…' : 'Save Changes'}
             </button>

@@ -293,7 +293,7 @@ export function ProposalDetailPage() {
         {/* Back */}
         <button
           onClick={() => navigate('/#proposals')}
-          className="mb-8 inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background text-sm font-medium hover:bg-accent hover:text-foreground"
+          className="mb-8 inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent text-accent-foreground text-sm font-medium hover:bg-foreground hover:text-accent"
         >
           All Proposals
         </button>
@@ -341,50 +341,45 @@ export function ProposalDetailPage() {
             )}
           </div>
           {canManage && (
-            <div className="mt-6 border border-foreground rounded-[4px] p-4">
-              {!confirmingDelete ? (
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs font-mono text-foreground/60">
-                    You can edit or delete this proposal until voting starts.
-                  </p>
-                  <div className="flex gap-3">
+            <div className="mt-5">
+              {confirmingDelete && (
+                <p className="mb-3 text-sm">Delete this proposal permanently? This cannot be undone.</p>
+              )}
+              <div className="flex flex-wrap gap-3">
+                {!confirmingDelete ? (
+                  <>
                     <button
                       onClick={() => navigate(`/proposal/${encodeURIComponent(proposal.id)}/edit`)}
-                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-foreground text-background text-sm font-medium hover:bg-accent hover:text-foreground"
+                      className="inline-flex w-32 items-center justify-center h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] text-sm font-medium border border-accent bg-accent text-accent-foreground hover:bg-foreground hover:text-accent"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => setConfirmingDelete(true)}
-                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground text-sm font-medium hover:bg-destructive hover:border-destructive hover:text-destructive-foreground"
+                      className="inline-flex w-32 items-center justify-center h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] text-sm font-medium border border-foreground hover:bg-destructive hover:border-destructive hover:text-destructive-foreground"
                     >
                       Delete
                     </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm">
-                    Delete this proposal permanently? This cannot be undone.
-                  </p>
-                  <div className="flex gap-3">
+                  </>
+                ) : (
+                  <>
                     <button
                       onClick={handleDelete}
                       disabled={isDeleting}
-                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] bg-destructive text-destructive-foreground text-sm font-medium hover:bg-foreground disabled:opacity-50 disabled:cursor-wait"
+                      className="inline-flex w-32 items-center justify-center h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] text-sm font-medium border border-destructive bg-destructive text-destructive-foreground hover:bg-foreground hover:border-foreground disabled:opacity-50 disabled:cursor-wait"
                     >
                       {isDeleting ? 'Deleting…' : 'Yes, Delete'}
                     </button>
                     <button
                       onClick={() => setConfirmingDelete(false)}
                       disabled={isDeleting}
-                      className="inline-flex items-center justify-center h-10 px-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground text-sm font-medium hover:bg-foreground hover:text-background disabled:opacity-50"
+                      className="inline-flex w-32 items-center justify-center h-10 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] text-sm font-medium border border-foreground hover:bg-foreground hover:text-background disabled:opacity-50"
                     >
                       Keep
                     </button>
-                  </div>
-                </div>
-              )}
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -629,7 +624,7 @@ export function ProposalDetailPage() {
                   <button
                     onClick={handleVote}
                     disabled={selectedChoice === null || isVoting}
-                    className="w-full mt-3 rounded-[4px] bg-foreground text-background py-2.5 text-sm font-medium hover:bg-accent hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="w-full mt-3 rounded-[4px] border border-accent bg-accent text-accent-foreground py-2.5 text-sm font-medium hover:bg-foreground hover:text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {isVoting ? 'Signing…' : 'Vote'}
                   </button>
