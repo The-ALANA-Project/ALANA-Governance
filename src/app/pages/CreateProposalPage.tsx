@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { addHours, addDays, format } from 'date-fns';
 import { toast } from 'sonner';
-import MDEditor from '@uiw/react-md-editor';
+import { ProposalEditor } from '../components/ProposalEditor';
 import { useAuth } from '../contexts/AuthContext';
 import { useSignTypedData } from 'wagmi';
 import { useAppKit } from '@reown/appkit/react';
@@ -451,15 +451,7 @@ export function CreateProposalPage() {
           <div className="space-y-2">
             <label className="block text-sm font-mono">Description</label>
             <div data-color-mode="light" className="rounded-[4px] overflow-hidden border border-foreground focus-within:border-foreground transition-colors">
-              <MDEditor
-                value={body}
-                onChange={(val) => setBody(val ?? '')}
-                height={480}
-                preview="live"
-                hideToolbar={false}
-                visibleDragbar={false}
-                style={{ borderRadius: 0, boxShadow: 'none' }}
-              />
+              <ProposalEditor value={body} onChange={setBody} />
             </div>
             <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-foreground/60">
               <span

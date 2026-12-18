@@ -14,6 +14,7 @@ import { ProposalResult, GovernanceSettings, getProposalStatus } from '../types/
 import { Footer } from '../components/Footer';
 import { ErrorState } from '../components/ErrorState';
 import { WalletIdentity } from '../components/WalletIdentity';
+import { normalizeBullets } from '../utils/markdown';
 
 const IPFS_GATEWAY = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/';
 
@@ -429,7 +430,7 @@ export function ProposalDetailPage() {
                     img: ({ src, alt }) => <img src={src} alt={alt} className="max-w-full rounded-[4px] my-2" />,
                   }}
                 >
-                  {bodyContent}
+                  {normalizeBullets(bodyContent)}
                 </ReactMarkdown>
               </div>
             )}

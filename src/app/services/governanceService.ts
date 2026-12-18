@@ -68,6 +68,23 @@ export async function deleteProposal(id: string, authorization: GovernanceAuthor
   if (!res.ok) throw new Error(data.error || 'Failed to delete proposal');
 }
 
+export const IPFS_GATEWAY = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/';
+
+export async function uploadImage(
+  payload: { filename: string; mimeType: string; size: number; sha256: string },
+  data: string,
+  authorization: GovernanceAuthorization,
+): Promise<string> {
+  const res = await fetch(`${BASE}/ipfs/upload`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ payload, data, authorization }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'Failed to upload image');
+  return `${IPFS_GATEWAY}${body.ipfsHash}`;
+}
+
 export async function castVote(vote: Omit<Vote, 'votingPower'>): Promise<Vote> {
   const res = await fetch(`${BASE}/proposals/${encodeURIComponent(vote.proposalId)}/votes`, {
     method: 'POST',

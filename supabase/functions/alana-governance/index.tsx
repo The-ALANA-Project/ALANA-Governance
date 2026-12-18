@@ -537,6 +537,75 @@ app.post("/alana-governance/ipfs/pin", async (c) => {
   return c.json({ ipfsHash: data.IpfsHash });
 });
 
+// ── Image upload (proposal descriptions) ──────────────────────────────────────
+
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+function matchesImageSignature(bytes: Uint8Array, mimeType: string): boolean {
+  const startsWith = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (mimeType === "image/png") return startsWith(0x89, 0x50, 0x4e, 0x47);
+  if (mimeType === "image/jpeg") return startsWith(0xff, 0xd8, 0xff);
+  if (mimeType === "image/gif") return startsWith(0x47, 0x49, 0x46, 0x38);
+  if (mimeType === "image/webp") {
+    return startsWith(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  }
+  return false;
+}
+
+app.post("/alana-governance/ipfs/upload", async (c) => {
+  const { payload, data, authorization } = await c.req.json();
+  try {
+    await verifyAction("upload-image", payload, authorization);
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
+  }
+  if (
+    !payload ||
+    typeof payload.filename !== "string" ||
+    !IMAGE_TYPES.includes(payload.mimeType) ||
+    typeof payload.sha256 !== "string" ||
+    !Number.isFinite(payload.size) ||
+    typeof data !== "string"
+  ) return c.json({ error: "Invalid image upload" }, 400);
+  if (payload.size > MAX_IMAGE_BYTES) return c.json({ error: "Image is too large (2 MB maximum)" }, 413);
+
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+  } catch {
+    return c.json({ error: "Invalid image data" }, 400);
+  }
+  if (bytes.length !== payload.size || bytes.length > MAX_IMAGE_BYTES) {
+    return c.json({ error: "Image size mismatch" }, 400);
+  }
+  if (!matchesImageSignature(bytes, payload.mimeType)) {
+    return c.json({ error: "File content does not match its image type" }, 400);
+  }
+  // The signed payload commits to the exact file bytes.
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const sha256 = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (sha256 !== payload.sha256.toLowerCase()) return c.json({ error: "Image checksum mismatch" }, 400);
+
+  const jwt = Deno.env.get("PINATA_GOV_JWT");
+  if (!jwt) return c.json({ error: "Pinata JWT not configured" }, 500);
+
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: payload.mimeType }), payload.filename.slice(0, 100));
+  form.append("pinataMetadata", JSON.stringify({ name: `alana-governance-image-${Date.now()}` }));
+  const res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${jwt}` },
+    body: form,
+  });
+  if (!res.ok) {
+    console.error("Pinata image error:", await res.text());
+    return c.json({ error: "Failed to upload image" }, 502);
+  }
+  const result = await res.json();
+  return c.json({ ipfsHash: result.IpfsHash });
+});
+
 // ── Snapshot Import ───────────────────────────────────────────────────────────
 
 const SNAPSHOT_SPACE = "the-alana-project.eth";

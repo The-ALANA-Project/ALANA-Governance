@@ -384,3 +384,16 @@ h2 + * > p:first-child {
   opacity: 1 !important;
   font-family: var(--font-sans) !important;
 }
+
+
+/* Markdown editor preview: Tailwind's reset removes bullet markers, so restore them. */
+.wmde-markdown ul:not(.contains-task-list) {
+  list-style-type: disc;
+}
+.wmde-markdown ul:not(.contains-task-list) ul:not(.contains-task-list) {
+  list-style-type: circle;
+}
+.wmde-markdown ul,
+.wmde-markdown ol {
+  padding-left: 2em;
+}
