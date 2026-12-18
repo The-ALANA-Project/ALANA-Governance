@@ -393,6 +393,12 @@ h2 + * > p:first-child {
 .wmde-markdown ul:not(.contains-task-list) ul:not(.contains-task-list) {
   list-style-type: circle;
 }
+.wmde-markdown ol {
+  list-style-type: decimal;
+}
+.wmde-markdown ol ol {
+  list-style-type: lower-alpha;
+}
 .wmde-markdown ul,
 .wmde-markdown ol {
   padding-left: 2em;

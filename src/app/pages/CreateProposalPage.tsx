@@ -6,7 +6,8 @@ import { ProposalEditor } from '../components/ProposalEditor';
 import { useAuth } from '../contexts/AuthContext';
 import { useSignTypedData } from 'wagmi';
 import { useAppKit } from '@reown/appkit/react';
-import { createProposal, getProposalResult, getSettings, pinContent, updateProposal } from '../services/governanceService';
+import { createProposal, getProposalResult, getSettings, pinContent, updateProposal, uploadImage } from '../services/governanceService';
+import { fileToBase64 } from '../utils/images';
 import { authorizeGovernanceAction } from '../services/governanceAuthorization';
 import { GovernanceSettings, Proposal, VoteType, getProposalStatus } from '../types/governance';
 import { Footer } from '../components/Footer';
@@ -95,6 +96,8 @@ export function CreateProposalPage() {
   const [endTime, setEndTime] = useState('');
   const [useDefaultTiming, setUseDefaultTiming] = useState(true);
   const [pinToIPFS, setPinToIPFS] = useState(true);
+  // Images added in the editor, uploaded to IPFS when the proposal is submitted.
+  const pendingImages = useRef(new Map<string, File>());
 
   // Edit mode: the proposal being changed, and whether it can still be edited.
   const [existing, setExisting] = useState<Proposal | null>(null);
@@ -171,8 +174,13 @@ export function CreateProposalPage() {
 
   function saveDraft() {
     if (!address) return;
+    // Images are only uploaded on submit, so their local previews cannot be kept in a draft.
+    const localImage = /!\[[^\]]*\]\(blob:[^)\s]+\)\n*/g;
+    const hadImages = localImage.test(body);
+    const draftBody = hadImages ? body.replace(localImage, '') : body;
+    if (hadImages) toast.warning('Images are not kept in drafts. Please add them again before submitting.');
     const draft: ProposalDraft = {
-      title, body, choices, voteType, useDefaultTiming, startTime, endTime, pinToIPFS, savedAt: Date.now(),
+      title, body: draftBody, choices, voteType, useDefaultTiming, startTime, endTime, pinToIPFS, savedAt: Date.now(),
     };
     try {
       localStorage.setItem(draftKey(address), JSON.stringify(draft));
@@ -230,17 +238,43 @@ export function CreateProposalPage() {
 
     setLoading(true);
     try {
-      let ipfsHash: string | undefined;
-      if (pinToIPFS && trimmedBody) {
+      // Images added while writing are uploaded now, using one wallet signature that also covers pinning.
+      let finalBody = trimmedBody;
+      const localImages = Array.from(new Set(Array.from(finalBody.matchAll(/!\[[^\]]*\]\((blob:[^)\s]+)\)/g), (m) => m[1])));
+      let contentAuthorization: Awaited<ReturnType<typeof authorizeGovernanceAction>> | undefined;
+      if (localImages.length > 0 || (pinToIPFS && finalBody)) {
         try {
-          const content = { title: trimmedTitle, body: trimmedBody };
-          const pinAuthorization = await authorizeGovernanceAction(
-            signTypedDataAsync,
-            'pin-content',
-            address,
-            content,
-          );
-          ipfsHash = await pinContent(content, pinAuthorization);
+          contentAuthorization = await authorizeGovernanceAction(signTypedDataAsync, 'content-session', address, {});
+        } catch (err: any) {
+          if (localImages.length > 0) {
+            toast.error(err?.name === 'UserRejectedRequestError' ? 'Signature cancelled. Images were not uploaded.' : 'Could not authorize the image upload.');
+            return;
+          }
+        }
+      }
+      if (localImages.length > 0 && contentAuthorization) {
+        toast.loading('Uploading images…', { id: 'image-upload' });
+        try {
+          for (const localUrl of localImages) {
+            const file = pendingImages.current.get(localUrl);
+            if (!file) throw new Error('An image is no longer available. Please add it again.');
+            const remoteUrl = await uploadImage(
+              { filename: file.name, mimeType: file.type, data: await fileToBase64(file) },
+              contentAuthorization,
+            );
+            finalBody = finalBody.split(localUrl).join(remoteUrl);
+          }
+          toast.dismiss('image-upload');
+        } catch (err: any) {
+          toast.error(err?.message ?? 'Image upload failed.', { id: 'image-upload' });
+          return;
+        }
+      }
+
+      let ipfsHash: string | undefined;
+      if (pinToIPFS && finalBody && contentAuthorization) {
+        try {
+          ipfsHash = await pinContent({ title: trimmedTitle, body: finalBody }, contentAuthorization);
         } catch {
           toast.error('IPFS pinning failed — continuing without IPFS.');
         }
@@ -250,7 +284,7 @@ export function CreateProposalPage() {
         const updatePayload = {
           id: editId,
           title: trimmedTitle,
-          body: trimmedBody,
+          body: finalBody,
           ipfsHash,
           choices: validChoices,
           voteType,
@@ -271,7 +305,7 @@ export function CreateProposalPage() {
 
       const proposalPayload = {
         title: trimmedTitle,
-        body: trimmedBody,
+        body: finalBody,
         ipfsHash,
         author: address,
         choices: validChoices,
@@ -451,7 +485,7 @@ export function CreateProposalPage() {
           <div className="space-y-2">
             <label className="block text-sm font-mono">Description</label>
             <div data-color-mode="light" className="rounded-[4px] overflow-hidden border border-foreground focus-within:border-foreground transition-colors">
-              <ProposalEditor value={body} onChange={setBody} />
+              <ProposalEditor value={body} onChange={setBody} pendingImages={pendingImages} />
             </div>
             <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-foreground/60">
               <span

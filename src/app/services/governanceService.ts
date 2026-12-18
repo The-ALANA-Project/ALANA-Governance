@@ -71,14 +71,13 @@ export async function deleteProposal(id: string, authorization: GovernanceAuthor
 export const IPFS_GATEWAY = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/';
 
 export async function uploadImage(
-  payload: { filename: string; mimeType: string; size: number; sha256: string },
-  data: string,
+  image: { filename: string; mimeType: string; data: string },
   authorization: GovernanceAuthorization,
 ): Promise<string> {
   const res = await fetch(`${BASE}/ipfs/upload`, {
     method: 'POST',
     headers: headers(),
-    body: JSON.stringify({ payload, data, authorization }),
+    body: JSON.stringify({ ...image, authorization }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || 'Failed to upload image');

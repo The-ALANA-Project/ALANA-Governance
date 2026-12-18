@@ -508,7 +508,7 @@ app.post("/alana-governance/proposals/:id/votes", async (c) => {
 app.post("/alana-governance/ipfs/pin", async (c) => {
   const { payload: content, authorization } = await c.req.json();
   try {
-    await verifyAction("pin-content", content, authorization);
+    await verifyContentSession(authorization, "pin-content", content);
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
   }
@@ -553,22 +553,27 @@ function matchesImageSignature(bytes: Uint8Array, mimeType: string): boolean {
   return false;
 }
 
-app.post("/alana-governance/ipfs/upload", async (c) => {
-  const { payload, data, authorization } = await c.req.json();
+// One signature ("content-session") authorizes the image uploads and the IPFS pin for a single
+// proposal submission, so members are not prompted separately for each file.
+async function verifyContentSession(authorization: any, legacyAction?: string, legacyPayload?: object) {
   try {
-    await verifyAction("upload-image", payload, authorization);
+    return await verifyAction("content-session", {}, authorization);
+  } catch (error) {
+    if (!legacyAction) throw error;
+    return await verifyAction(legacyAction, legacyPayload ?? {}, authorization);
+  }
+}
+
+app.post("/alana-governance/ipfs/upload", async (c) => {
+  const { filename, mimeType, data, authorization } = await c.req.json();
+  try {
+    await verifyContentSession(authorization);
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
   }
-  if (
-    !payload ||
-    typeof payload.filename !== "string" ||
-    !IMAGE_TYPES.includes(payload.mimeType) ||
-    typeof payload.sha256 !== "string" ||
-    !Number.isFinite(payload.size) ||
-    typeof data !== "string"
-  ) return c.json({ error: "Invalid image upload" }, 400);
-  if (payload.size > MAX_IMAGE_BYTES) return c.json({ error: "Image is too large (2 MB maximum)" }, 413);
+  if (typeof filename !== "string" || !IMAGE_TYPES.includes(mimeType) || typeof data !== "string") {
+    return c.json({ error: "Invalid image upload" }, 400);
+  }
 
   let bytes: Uint8Array;
   try {
@@ -576,22 +581,18 @@ app.post("/alana-governance/ipfs/upload", async (c) => {
   } catch {
     return c.json({ error: "Invalid image data" }, 400);
   }
-  if (bytes.length !== payload.size || bytes.length > MAX_IMAGE_BYTES) {
-    return c.json({ error: "Image size mismatch" }, 400);
+  if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) {
+    return c.json({ error: "Image is too large (2 MB maximum)" }, 413);
   }
-  if (!matchesImageSignature(bytes, payload.mimeType)) {
+  if (!matchesImageSignature(bytes, mimeType)) {
     return c.json({ error: "File content does not match its image type" }, 400);
   }
-  // The signed payload commits to the exact file bytes.
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const sha256 = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (sha256 !== payload.sha256.toLowerCase()) return c.json({ error: "Image checksum mismatch" }, 400);
 
   const jwt = Deno.env.get("PINATA_GOV_JWT");
   if (!jwt) return c.json({ error: "Pinata JWT not configured" }, 500);
 
   const form = new FormData();
-  form.append("file", new Blob([bytes], { type: payload.mimeType }), payload.filename.slice(0, 100));
+  form.append("file", new Blob([bytes], { type: mimeType }), filename.slice(0, 100));
   form.append("pinataMetadata", JSON.stringify({ name: `alana-governance-image-${Date.now()}` }));
   const res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
     method: "POST",
