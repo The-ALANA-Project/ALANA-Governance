@@ -11,6 +11,7 @@ const PAGE_META: Record<string, { title: string; description: string }> = {
   '/about': { title: 'About | ALANA Governance', description: 'Learn how community-owned, gasless governance works for The ALANA Project.' },
   '/leaderboard': { title: 'Voting Leaderboard | ALANA Governance', description: 'Explore public voter participation across The ALANA Project governance proposals.' },
   '/create-proposal': { title: 'New Proposal | ALANA Governance', description: 'Create a new governance proposal for The ALANA Project community.' },
+  '/drafts': { title: 'My Drafts | ALANA Governance', description: 'Continue working on your saved proposal drafts.' },
   '/gov-settings': { title: 'Governance Settings | ALANA Governance', description: 'Manage ALANA governance voting parameters.' },
 };
 

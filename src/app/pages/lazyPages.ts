@@ -16,3 +16,4 @@ export const GovernanceSettingsPage = lazy(() =>
   import('./GovernanceSettingsPage').then((m) => ({ default: m.GovernanceSettingsPage })),
 );
 export const NotFoundPage = lazy(() => import('./NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+export const DraftsPage = lazy(() => import('./DraftsPage').then((m) => ({ default: m.DraftsPage })));

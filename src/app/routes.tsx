@@ -6,6 +6,7 @@ import { HomePage } from './pages/HomePage';
 import {
   AboutPage,
   CreateProposalPage,
+  DraftsPage,
   GovernanceSettingsPage,
   NotFoundPage,
   ProposalDetailPage,
@@ -28,6 +29,7 @@ export const router = createBrowserRouter([
       { path: 'proposal/:id', Component: ProposalDetailPage },
       { path: 'create-proposal', Component: CreateProposalPage },
       { path: 'proposal/:id/edit', Component: CreateProposalPage },
+      { path: 'drafts', Component: DraftsPage },
       { path: 'gov-settings', Component: GovernanceSettingsPage },
 
       // ── Fallback ──────────────────────────────────────────────────────

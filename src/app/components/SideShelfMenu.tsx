@@ -113,6 +113,7 @@ export function SideShelfMenu({ isOpen, onClose, currentPath }: SideShelfMenuPro
     if (item.id === 'quest-library') return isAuthenticated;
     if (item.id === 'my-quests') return isAuthenticated;
     if (item.id === 'analytics') return true;
+    if (item.id === 'drafts') return isAuthenticated;
     if (item.id === 'admin' || item.id === 'gov-settings') return role === 'guardian';
     return true;
   });

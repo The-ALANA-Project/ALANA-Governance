@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { addHours, addDays, format } from 'date-fns';
 import { toast } from 'sonner';
 import { ProposalEditor } from '../components/ProposalEditor';
@@ -8,6 +8,7 @@ import { useSignTypedData } from 'wagmi';
 import { useAppKit } from '@reown/appkit/react';
 import { createProposal, getProposalResult, getSettings, pinContent, updateProposal, uploadImage } from '../services/governanceService';
 import { fileToBase64 } from '../utils/images';
+import { deleteDraft, getDraft, listDrafts, newDraftId, saveDraft as storeDraft } from '../utils/drafts';
 import { authorizeGovernanceAction } from '../services/governanceAuthorization';
 import { GovernanceSettings, Proposal, VoteType, getProposalStatus } from '../types/governance';
 import { Footer } from '../components/Footer';
@@ -52,33 +53,11 @@ function toDatetimeLocal(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-interface ProposalDraft {
-  title: string;
-  body: string;
-  choices: string[];
-  voteType: VoteType;
-  useDefaultTiming: boolean;
-  startTime: string;
-  endTime: string;
-  pinToIPFS: boolean;
-  savedAt: number;
-}
-
-// Drafts live in this browser only, keyed by wallet address.
-const draftKey = (address: string) => `alana-gov-draft:${address.toLowerCase()}`;
-
-function readDraft(address: string): ProposalDraft | null {
-  try {
-    const raw = localStorage.getItem(draftKey(address));
-    return raw ? (JSON.parse(raw) as ProposalDraft) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function CreateProposalPage() {
   const navigate = useNavigate();
   const { id: editId } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const requestedDraftId = searchParams.get('draft');
   const isEdit = Boolean(editId);
   const { isAuthenticated, isConnected, isLoading: membershipLoading, address } = useAuth();
   const { open } = useAppKit();
@@ -107,7 +86,9 @@ export function CreateProposalPage() {
 
   // Draft state (create mode only).
   const draftChecked = useRef(false);
+  const [draftId, setDraftId] = useState<string | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const [draftCount, setDraftCount] = useState(0);
 
   useEffect(() => {
     getSettings()
@@ -154,10 +135,23 @@ export function CreateProposalPage() {
   }, [isEdit, editId, attempt]);
 
   useEffect(() => {
-    if (isEdit || !address || fetching || draftChecked.current) return;
+    if (isEdit || !address) return;
+    const refresh = () => setDraftCount(listDrafts(address).length);
+    refresh();
+    window.addEventListener('alana-drafts-changed', refresh);
+    return () => window.removeEventListener('alana-drafts-changed', refresh);
+  }, [isEdit, address]);
+
+  // Open a saved draft when arriving from the My Drafts page (?draft=<id>).
+  useEffect(() => {
+    if (isEdit || !address || fetching || draftChecked.current || !requestedDraftId) return;
     draftChecked.current = true;
-    const draft = readDraft(address);
-    if (!draft) return;
+    const draft = getDraft(address, requestedDraftId);
+    if (!draft) {
+      toast.error('That draft could not be found on this device.');
+      return;
+    }
+    setDraftId(draft.id);
     setTitle(draft.title);
     setBody(draft.body);
     setChoices(draft.choices);
@@ -170,7 +164,7 @@ export function CreateProposalPage() {
       setEndTime(draft.endTime);
     }
     setDraftSavedAt(draft.savedAt);
-  }, [isEdit, address, fetching]);
+  }, [isEdit, address, fetching, requestedDraftId]);
 
   function saveDraft() {
     if (!address) return;
@@ -179,12 +173,14 @@ export function CreateProposalPage() {
     const hadImages = localImage.test(body);
     const draftBody = hadImages ? body.replace(localImage, '') : body;
     if (hadImages) toast.warning('Images are not kept in drafts. Please add them again before submitting.');
-    const draft: ProposalDraft = {
-      title, body: draftBody, choices, voteType, useDefaultTiming, startTime, endTime, pinToIPFS, savedAt: Date.now(),
-    };
+    const id = draftId ?? newDraftId();
+    const savedAt = Date.now();
     try {
-      localStorage.setItem(draftKey(address), JSON.stringify(draft));
-      setDraftSavedAt(draft.savedAt);
+      storeDraft(address, {
+        id, title, body: draftBody, choices, voteType, useDefaultTiming, startTime, endTime, pinToIPFS, savedAt,
+      });
+      setDraftId(id);
+      setDraftSavedAt(savedAt);
       toast.success('Draft saved on this device.');
     } catch {
       toast.error('Could not save the draft. Browser storage may be full or disabled.');
@@ -192,12 +188,9 @@ export function CreateProposalPage() {
   }
 
   function discardDraft() {
-    if (address) localStorage.removeItem(draftKey(address));
-    setDraftSavedAt(null);
-    setTitle('');
-    setBody(PROPOSAL_TEMPLATE);
-    setChoices(DEFAULT_CHOICES);
-    toast.success('Draft discarded.');
+    if (address && draftId) deleteDraft(address, draftId);
+    toast.success('Draft deleted.');
+    navigate('/drafts');
   }
 
   function addChoice() {
@@ -322,7 +315,7 @@ export function CreateProposalPage() {
       );
       const proposal = await createProposal(proposalPayload, authorization);
 
-      localStorage.removeItem(draftKey(address));
+      if (draftId) deleteDraft(address, draftId);
       toast.success('Proposal created.');
       navigate(`/proposal/${encodeURIComponent(proposal.id)}`);
     } catch (err: any) {
@@ -436,12 +429,22 @@ export function CreateProposalPage() {
     <div className="min-h-screen bg-background">
       <main className="px-8 md:px-16 max-w-6xl mx-auto py-12">
 
-        <button
-          onClick={() => (isEdit ? navigate(`/proposal/${encodeURIComponent(editId!)}`) : navigate('/'))}
-          className="mb-8 inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent px-6 py-2.5 text-sm font-medium text-accent-foreground transition-colors hover:bg-foreground hover:text-accent"
-        >
-          Back
-        </button>
+        <div className="mb-8 flex flex-wrap gap-3">
+          <button
+            onClick={() => (isEdit ? navigate(`/proposal/${encodeURIComponent(editId!)}`) : navigate('/'))}
+            className="inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent px-6 py-2.5 text-sm font-medium text-accent-foreground transition-colors hover:bg-foreground hover:text-accent"
+          >
+            Back
+          </button>
+          {!isEdit && (
+            <button
+              onClick={() => navigate('/drafts')}
+              className="inline-flex items-center justify-center rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground px-6 py-2.5 text-sm font-medium transition-colors hover:bg-foreground hover:text-accent hover:border-accent"
+            >
+              My Drafts{draftCount > 0 ? ` (${draftCount})` : ''}
+            </button>
+          )}
+        </div>
 
         <h2 className="mb-2">{isEdit ? 'Edit Proposal' : 'New Proposal'}</h2>
         {isEdit && existing && (
@@ -449,21 +452,21 @@ export function CreateProposalPage() {
             You can edit or delete this proposal until voting starts on {format(new Date(existing.start), 'MMM d, yyyy, HH:mm')}.
           </p>
         )}
-        {!isEdit && draftSavedAt && (
+        {!isEdit && draftId && draftSavedAt && (
           <div className="mt-6 mb-8 flex flex-col gap-3 border border-foreground rounded-[4px] bg-accent/20 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <p className="font-mono text-xs">
-              Draft from {format(new Date(draftSavedAt), 'MMM d, HH:mm')} restored. Stored on this device only.
+              Editing a draft last saved {format(new Date(draftSavedAt), 'MMM d, HH:mm')}. Stored on this device only.
             </p>
             <button
               type="button"
               onClick={discardDraft}
               className="self-start font-mono text-xs underline underline-offset-4 hover:text-foreground/70 sm:self-auto"
             >
-              Discard draft
+              Delete draft
             </button>
           </div>
         )}
-        {!isEdit && !draftSavedAt && <div className="mb-6" />}
+        {!isEdit && !(draftId && draftSavedAt) && <div className="mb-6" />}
 
         <form onSubmit={handleSubmit} className="w-full space-y-8">
 

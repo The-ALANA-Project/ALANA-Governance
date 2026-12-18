@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getProposals } from '../services/governanceService';
 import { resolveEnsNames } from '../services/ensService';
 import { Proposal, ProposalStatus, getProposalStatus } from '../types/governance';
+import { listDrafts } from '../utils/drafts';
 
 const HERO_IMAGE = 'https://pink-quick-lizard-297.mypinata.cloud/ipfs/bafybeichxhv7ub4pwesnqnokslfuufwob742gmncl3gfdwnnnb73vgsoyq';
 
@@ -124,7 +125,19 @@ function ProposalCard({
 export function HomePage() {
   const navigate = useNavigate();
   const { open } = useAppKit();
-  const { isConnected, isAuthenticated } = useAuth();
+  const { isConnected, isAuthenticated, address } = useAuth();
+  const [draftCount, setDraftCount] = useState(0);
+
+  useEffect(() => {
+    if (!address) {
+      setDraftCount(0);
+      return;
+    }
+    const refresh = () => setDraftCount(listDrafts(address).length);
+    refresh();
+    window.addEventListener('alana-drafts-changed', refresh);
+    return () => window.removeEventListener('alana-drafts-changed', refresh);
+  }, [address]);
   const pendingDashboard = useRef(false);
   const { hero } = siteConfig;
 
@@ -251,12 +264,20 @@ export function HomePage() {
             Shape the future of The ALANA Project. Vote on proposals or submit one yourself.
           </p>
           {isAuthenticated && (
-            <button
-              onClick={() => navigate('/create-proposal')}
-              className="mt-6 rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent text-accent-foreground px-6 py-2.5 text-sm font-medium hover:bg-foreground hover:text-accent transition-colors"
-            >
-              New Proposal
-            </button>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                onClick={() => navigate('/create-proposal')}
+                className="rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-accent bg-accent text-accent-foreground px-6 py-2.5 text-sm font-medium hover:bg-foreground hover:text-accent transition-colors"
+              >
+                New Proposal
+              </button>
+              <button
+                onClick={() => navigate('/drafts')}
+                className="rounded-tl-[4px] rounded-tr-none rounded-br-[24px] rounded-bl-[4px] border border-foreground px-6 py-2.5 text-sm font-medium hover:bg-foreground hover:text-accent hover:border-accent transition-colors"
+              >
+                My Drafts{draftCount > 0 ? ` (${draftCount})` : ''}
+              </button>
+            </div>
           )}
         </div>
 

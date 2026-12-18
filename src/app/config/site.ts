@@ -17,6 +17,7 @@ export const siteConfig = {
     { id: 'about', label: 'About', path: '/about' },
     { id: 'voting-leaderboard', label: 'Leaderboard', path: '/leaderboard' },
     { id: 'create-proposal', label: 'Create Proposal', path: '/create-proposal' },
+    { id: 'drafts', label: 'My Drafts', path: '/drafts' },
     { id: 'gov-settings', label: 'Settings', path: '/gov-settings' },
   ],
 
